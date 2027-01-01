@@ -130,7 +130,16 @@ personal access token that has `read:packages`.
 Open `http://<pi-address>:8088/`. Check the service with `curl http://localhost:8088/health`.
 The container uses `restart: unless-stopped`, so it starts again after the Pi reboots.
 
-Update to the latest image: `docker compose pull && docker compose up -d`.
+Update to the latest version, once the GitHub Actions run for the new commit is green:
+
+```bash
+git pull                      # updates compose.yaml, the README and the scripts
+docker compose pull           # updates the image that holds the app
+docker compose up -d
+```
+
+`git pull` matters because `compose.yaml` can change between versions (for example the `deco-data`
+volume for usage history). Your `.env` is not in git, so `git pull` never changes it.
 Logs: `docker compose logs -f`. Stop: `docker compose down`.
 
 ### Building on the Pi instead
