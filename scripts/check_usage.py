@@ -25,7 +25,7 @@ SETTLE_SECONDS = 25  # lets the Deco's own averaging window and the next poll ca
 
 
 def recorded_bytes(client: httpx.Client, dashboard: str, mac: str) -> int:
-    resp = client.get(f"{dashboard}/api/usage/series", params={"range": "24h", "mac": mac})
+    resp = client.get(f"{dashboard}/api/usage/series", params={"mac": mac})
     resp.raise_for_status()
     points = resp.json()["points"]
     return sum(p["down_bytes"] + p["up_bytes"] for p in points)

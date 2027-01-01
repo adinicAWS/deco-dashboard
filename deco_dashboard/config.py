@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     poll_interval_seconds: float = Field(default=5, gt=0)
     node_refresh_seconds: float = Field(default=60, ge=0)  # 0 turns the Deco unit lookup off
     data_dir: str = Field(default="data", min_length=1)  # holds the usage history database
-    usage_retention_days: int = Field(default=365, ge=0)  # 0 turns usage recording off
+    usage_enabled: bool = True  # False turns usage history off
     bind_host: str = "0.0.0.0"
     port: int = Field(default=8088, ge=1, le=65535)
 

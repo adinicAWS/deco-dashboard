@@ -100,13 +100,13 @@ td.summary, td.toggle { display: none; }
 #usage-readout { min-height: 2.6em; margin: 0 0 0.25rem; color: var(--muted); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
 #usage-chart { background: var(--row); border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem; margin-bottom: 0.75rem; }
 #usage-chart svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
-.bar-down { fill: var(--down); }
-.bar-up { fill: var(--up); }
-.peak-mark { stroke: var(--fg); stroke-width: 2; }
+.area-down { fill: var(--down); }
+.area-up { fill: var(--up); }
+.peak-line { fill: none; stroke: var(--fg); stroke-width: 1.5; }
+.sel-line { stroke: var(--fg); stroke-width: 1; opacity: 0.6; pointer-events: none; }
 .grid-line { stroke: var(--line); stroke-width: 1; }
 .axis-text { fill: var(--muted); font: 11px system-ui, sans-serif; }
-.hit { fill: transparent; cursor: pointer; }
-.hit:hover, .hit.selected { fill: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.12)); }
+.overlay { fill: transparent; cursor: crosshair; }
 #usage-table tbody tr { cursor: pointer; }
 #usage-table tbody tr:hover, #usage-table tbody tr.selected { background: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.07)); }
 #usage-table td:first-child { max-width: 45vw; overflow: hidden; text-overflow: ellipsis; }

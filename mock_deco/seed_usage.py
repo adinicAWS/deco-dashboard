@@ -1,68 +1,75 @@
-"""Fill a usage database with made-up history, so the charts can be tried without waiting days.
+"""Fill a usage database with made-up history for the last 24 hours, so the chart can be tried
+without waiting a day.
 
-    python -m mock_deco.seed_usage [DATA_DIR] [DAYS]
+    python -m mock_deco.seed_usage [DATA_DIR]
 
-Writes DATA_DIR/usage.db (default ./data and 30 days). The devices and MACs match the mock Deco.
+Writes DATA_DIR/usage.db (default ./data) with one row per device per minute. The devices and
+MACs match the mock Deco.
 """
 from __future__ import annotations
 
-import math
 import random
 import sys
 import time
 from pathlib import Path
 
-from deco_dashboard.usage import HOUR, NETWORK, Bucket, UsageStore, UsageTracker
+from deco_dashboard.usage import MINUTE, NETWORK, WINDOW_MINUTES, Bucket, UsageStore, UsageTracker
 
 from .server import DEVICE_NAMES
 
-# Typical busy rate per device in bytes per second, like the mock's kbit/s figures.
+# Typical busy rate per device in kbit/s, like the mock's figures, as bytes per second.
 TYPICAL = [2, 30, 400, 4_000, 20_000]
+SAMPLE_SECONDS = 15  # four samples a minute stand in for the real 5-second polls
 
 
-def seed(data_dir: Path, days: int = 30, now: float | None = None, seed_value: int = 1) -> int:
+def seed(data_dir: Path, now: float | None = None, seed_value: int = 1) -> int:
     rng = random.Random(seed_value)
     now = time.time() if now is None else now
-    end = int(now // HOUR * HOUR)
+    end = int(now // MINUTE * MINUTE)
     tracker = UsageTracker(5)
     store = UsageStore(Path(data_dir) / "usage.db", tracker)
     if not store.open():
         raise SystemExit("Could not open the usage database")
     macs = [f"AA-BB-CC-00-00-{i:02X}" for i in range(len(DEVICE_NAMES))]
-    typical = [rng.choice(TYPICAL) * 125 for _ in macs]  # kbit/s figure to bytes per second
+    typical = [rng.choice(TYPICAL) * 125 for _ in macs]
+    busy = [rng.random() < 0.4 for _ in macs]  # each device switches between busy and quiet spells
     rows = 0
-    for h in range(end - days * 24 * HOUR, end, HOUR):
-        hour_of_day = (h // HOUR) % 24
-        evening = 0.3 + 0.7 * math.exp(-((hour_of_day - 20) ** 2) / 18)  # busiest around 8pm
+    for m in range(end - (WINDOW_MINUTES - 1) * MINUTE, end + MINUTE, MINUTE):
         net = Bucket()
-        for mac, base in zip(macs, typical):
-            if rng.random() < 0.25:
-                continue  # not active this hour
-            scale = evening * rng.uniform(0.05, 1.6)
-            down = base * scale
+        sample_up = [0.0] * 4
+        sample_down = [0.0] * 4
+        sample_up_bytes = [0.0] * 4
+        sample_down_bytes = [0.0] * 4
+        for i, (mac, base) in enumerate(zip(macs, typical)):
+            if rng.random() < (0.04 if busy[i] else 0.02):
+                busy[i] = not busy[i]
+            if not busy[i]:
+                continue
+            down = base * rng.uniform(0.1, 1.5)
             up = down * rng.uniform(0.02, 0.3)
             b = Bucket()
-            for rate in (0.3, 1.0, 0.6, 1.4):  # four samples make a min, a max and an average
-                b.add(up * rate, down * rate, HOUR / 4)
-            tracker.buckets[(h, mac)] = b
-            net.up_bytes += b.up_bytes
-            net.down_bytes += b.down_bytes
-            net.seconds = HOUR
-            for attr in ("up_min", "up_max", "down_min", "down_max", "total_min", "total_max"):
-                setattr(net, attr, (getattr(net, attr) or 0) + getattr(b, attr))
+            for j in range(4):
+                r = rng.uniform(0.3, 1.4)
+                b.add(up * r, down * r, SAMPLE_SECONDS)
+                sample_up[j] += up * r
+                sample_down[j] += down * r
+                sample_up_bytes[j] += up * r * SAMPLE_SECONDS
+                sample_down_bytes[j] += down * r * SAMPLE_SECONDS
+            tracker.buckets[(m, mac)] = b
             rows += 1
-        if net.seconds:
-            tracker.buckets[(h, NETWORK)] = net
+        if any(sample_down) or any(sample_up):
+            for j in range(4):  # the network row sums the devices at each sample
+                net.add(sample_up[j], sample_down[j], SAMPLE_SECONDS, sample_up_bytes[j], sample_down_bytes[j])
+            tracker.buckets[(m, NETWORK)] = net
         if len(tracker.buckets) > 5000:
-            store.flush()
+            store.flush(now)
     for mac, name in zip(macs, DEVICE_NAMES):
         tracker.names[mac] = (name, end)
-    store.flush()
+    store.flush(now)
     store.close()
     return rows
 
 
 if __name__ == "__main__":
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("data")
-    n = seed(folder, int(sys.argv[2]) if len(sys.argv) > 2 else 30)
-    print(f"Wrote {n} device-hours to {folder / 'usage.db'}")
+    print(f"Wrote {seed(folder)} device-minutes to {folder / 'usage.db'}")

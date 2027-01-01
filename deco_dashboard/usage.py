@@ -1,14 +1,16 @@
-"""Usage history: hourly estimates of the data each device used (Req 16, 17).
+"""Usage history for the last 24 hours, minute by minute (Req 16, 17).
 
 The Deco reports only current rates, so usage is an estimate: rate times the time
 since the previous poll. Counts build up in memory (UsageTracker) and are added to
-hourly rows in a SQLite file about once a minute (UsageStore).
+per-minute rows in a SQLite file once a minute (UsageStore). Rows older than 26 hours
+are deleted on every flush, so the database stays small and holds no long-term history.
 """
 from __future__ import annotations
 
 import logging
 import sqlite3
 import threading
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -20,9 +22,10 @@ from .models import Device
 log = logging.getLogger(__name__)
 
 NETWORK = "*"  # reserved key for the whole-network bucket; never a valid MAC
-HOUR = 3600
-RANGES = {"24h": 24, "7d": 168, "30d": 720}  # range name -> hours
-MAX_PENDING_BUCKETS = 20_000  # memory limit while the database cannot be written
+MINUTE = 60
+WINDOW_MINUTES = 1440  # the page shows the last 24 hours
+KEEP_SECONDS = 26 * 3600  # rows older than this are deleted: 24 hours shown, plus a margin
+MAX_PENDING_BUCKETS = 60_000  # about a day of unsaved counts; the limit while the database cannot be written
 
 
 def _lo(a: float | None, b: float | None) -> float | None:
@@ -35,7 +38,7 @@ def _hi(a: float | None, b: float | None) -> float | None:
 
 @dataclass
 class Bucket:
-    """Usage of one device (or the network) in one hour. Rates are bytes per second."""
+    """Usage of one device (or the network) in one minute. Rates are bytes per second."""
 
     up_bytes: float = 0.0
     down_bytes: float = 0.0
@@ -68,19 +71,19 @@ class Bucket:
 
 
 class UsageTracker:
-    """Turns each poll into per-hour buckets held in memory until they are flushed."""
+    """Turns each poll into per-minute buckets held in memory until they are flushed."""
 
     def __init__(self, poll_interval: float) -> None:
         self.lock = threading.RLock()  # shared with UsageStore so reads and flushes are consistent
         self._max_gap = 2 * poll_interval
         self._last: dict[str, float] = {}  # mac -> monotonic time of its previous sample
         self._last_net: float | None = None
-        self.buckets: dict[tuple[int, str], Bucket] = {}  # (hour, mac or NETWORK) -> not yet saved
+        self.buckets: dict[tuple[int, str], Bucket] = {}  # (minute, mac or NETWORK) -> not yet saved
         self.names: dict[str, tuple[str, int]] = {}  # mac -> (name, last seen, Unix seconds)
 
     def record(self, devices: Iterable[Device], mono: float, wall: float) -> None:
         """One successful poll at monotonic time `mono` and Unix time `wall`."""
-        hour = int(wall // HOUR * HOUR)
+        minute = int(wall // MINUTE * MINUTE)
         net_up = net_down = 0
         net_up_bytes = net_down_bytes = 0.0
         with self.lock:
@@ -95,18 +98,18 @@ class UsageTracker:
                 dt = mono - prev
                 if dt <= 0 or dt > self._max_gap:
                     continue  # a gap (outage, restart, missed polls): count nothing
-                self.buckets.setdefault((hour, d.mac), Bucket()).add(d.up_bps, d.down_bps, dt)
+                self.buckets.setdefault((minute, d.mac), Bucket()).add(d.up_bps, d.down_bps, dt)
                 net_up_bytes += d.up_bps * dt
                 net_down_bytes += d.down_bps * dt
             prev_net, self._last_net = self._last_net, mono
             if prev_net is not None and 0 < mono - prev_net <= self._max_gap:
                 # Network rates are the sum over all devices at this poll. Its bytes are the
                 # sum of the devices' bytes, so the network row matches the device table.
-                self.buckets.setdefault((hour, NETWORK), Bucket()).add(
+                self.buckets.setdefault((minute, NETWORK), Bucket()).add(
                     net_up, net_down, mono - prev_net, net_up_bytes, net_down_bytes
                 )
             # Forget devices not seen for an hour, so this map cannot grow without end.
-            self._last = {m: t for m, t in self._last.items() if mono - t <= HOUR}
+            self._last = {m: t for m, t in self._last.items() if mono - t <= 3600}
             self._enforce_limit()
 
     def clear(self) -> None:
@@ -116,16 +119,16 @@ class UsageTracker:
 
     def _enforce_limit(self) -> None:
         while len(self.buckets) > MAX_PENDING_BUCKETS:
-            oldest = min(h for h, _ in self.buckets)
+            oldest = min(m for m, _ in self.buckets)
             for key in [k for k in self.buckets if k[0] == oldest]:
                 del self.buckets[key]
 
 
 _UPSERT = """
-INSERT INTO usage (hour, mac, up_bytes, down_bytes, seconds,
-                   up_min, up_max, down_min, down_max, total_min, total_max)
+INSERT INTO usage_minute (minute, mac, up_bytes, down_bytes, seconds,
+                          up_min, up_max, down_min, down_max, total_min, total_max)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (hour, mac) DO UPDATE SET
+ON CONFLICT (minute, mac) DO UPDATE SET
   up_bytes = up_bytes + excluded.up_bytes,
   down_bytes = down_bytes + excluded.down_bytes,
   seconds = seconds + excluded.seconds,
@@ -134,20 +137,16 @@ ON CONFLICT (hour, mac) DO UPDATE SET
   total_min = MIN(total_min, excluded.total_min), total_max = MAX(total_max, excluded.total_max)
 """
 _SCHEMA = """
-CREATE TABLE IF NOT EXISTS usage (
-  hour INTEGER NOT NULL, mac TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS usage_minute (
+  minute INTEGER NOT NULL, mac TEXT NOT NULL,
   up_bytes INTEGER NOT NULL, down_bytes INTEGER NOT NULL, seconds REAL NOT NULL,
   up_min INTEGER NOT NULL, up_max INTEGER NOT NULL,
   down_min INTEGER NOT NULL, down_max INTEGER NOT NULL,
   total_min INTEGER NOT NULL, total_max INTEGER NOT NULL,
-  PRIMARY KEY (hour, mac)) WITHOUT ROWID;
+  PRIMARY KEY (minute, mac)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS devices (mac TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL);
 """
 _COLUMNS = "up_bytes, down_bytes, seconds, up_min, up_max, down_min, down_max, total_min, total_max"
-
-
-def _bucket_from_row(row: tuple[Any, ...]) -> Bucket:
-    return Bucket(*row)
 
 
 class UsageStore:
@@ -177,6 +176,10 @@ class UsageStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.executescript(_SCHEMA)
+            # An earlier version kept hourly rows in a table called usage. They are not used now.
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage'").fetchone():
+                conn.execute("DROP TABLE usage")
+                log.info("Usage history: removed the old hourly usage table")
             conn.commit()
         except (sqlite3.Error, OSError) as exc:
             self._fail("open", exc)
@@ -200,19 +203,21 @@ class UsageStore:
         self._reset()
 
     # -- writing --
-    def flush(self) -> bool:
-        """Add the pending counts to the database. Returns whether the database is available."""
+    def flush(self, now: float | None = None) -> bool:
+        """Add the pending counts to the database and delete rows older than 26 hours.
+
+        Returns whether the database is available."""
+        now = time.time() if now is None else now
+        cutoff = int(now // MINUTE * MINUTE) - KEEP_SECONDS
         with self.tracker.lock:
             if not self._connect():
                 return False
             t = self.tracker
-            if not t.buckets and not t.names:
-                return True
             rows = [
-                (h, mac, round(b.up_bytes), round(b.down_bytes), b.seconds,
+                (m, mac, round(b.up_bytes), round(b.down_bytes), b.seconds,
                  round(b.up_min), round(b.up_max), round(b.down_min), round(b.down_max),
                  round(b.total_min), round(b.total_max))
-                for (h, mac), b in t.buckets.items()
+                for (m, mac), b in t.buckets.items()
             ]
             names = [(mac, name, seen) for mac, (name, seen) in t.names.items()]
             try:
@@ -223,6 +228,8 @@ class UsageStore:
                         "ON CONFLICT (mac) DO UPDATE SET name = excluded.name, last_seen = excluded.last_seen",
                         names,
                     )
+                    self._conn.execute("DELETE FROM usage_minute WHERE minute < ?", (cutoff,))
+                    self._conn.execute("DELETE FROM devices WHERE last_seen < ?", (cutoff,))
             except sqlite3.Error as exc:
                 self._fail("write", exc)  # the counts stay in memory and are retried next time
                 return False
@@ -230,62 +237,51 @@ class UsageStore:
             self.available = True
             return True
 
-    def prune(self, now: float, retention_days: int) -> None:
-        """Delete buckets older than the retention period."""
-        cutoff = int((now - retention_days * 86400) // HOUR * HOUR)
-        with self.tracker.lock:
-            if not self._connect():
-                return
-            try:
-                with self._conn:
-                    self._conn.execute("DELETE FROM usage WHERE hour < ?", (cutoff,))
-                    self._conn.execute("DELETE FROM devices WHERE last_seen < ?", (cutoff,))
-            except sqlite3.Error as exc:
-                self._fail("prune", exc)
-
     # -- reading (database rows plus counts not yet flushed) --
-    def series(self, hours: int, mac: str | None, now: float) -> list[dict[str, Any]]:
-        """One point per hour, oldest first. `mac` None means the whole network."""
+    def _window(self, now: float) -> tuple[int, int]:
+        end = int(now // MINUTE * MINUTE)
+        return end - (WINDOW_MINUTES - 1) * MINUTE, end
+
+    def series(self, mac: str | None, now: float) -> list[dict[str, Any]]:
+        """One point per minute for the last 24 hours, oldest first. `mac` None means the whole network."""
         key = NETWORK if mac is None else mac
-        end = int(now // HOUR * HOUR)
-        start = end - (hours - 1) * HOUR
+        start, end = self._window(now)
         merged: dict[int, Bucket] = {}
         with self.tracker.lock:
             if self._conn is not None:
                 try:
                     rows = self._conn.execute(
-                        f"SELECT hour, {_COLUMNS} FROM usage WHERE mac = ? AND hour BETWEEN ? AND ?",
+                        f"SELECT minute, {_COLUMNS} FROM usage_minute WHERE mac = ? AND minute BETWEEN ? AND ?",
                         (key, start, end),
                     ).fetchall()
                 except sqlite3.Error as exc:
                     self._fail("read", exc)
                     rows = []
                 for row in rows:
-                    merged.setdefault(row[0], Bucket()).merge(_bucket_from_row(row[1:]))
-            for (h, m), b in self.tracker.buckets.items():
-                if m == key and start <= h <= end:
-                    merged.setdefault(h, Bucket()).merge(replace(b))
-        return [point(h, merged.get(h)) for h in range(start, end + HOUR, HOUR)]
+                    merged.setdefault(row[0], Bucket()).merge(Bucket(*row[1:]))
+            for (m, k), b in self.tracker.buckets.items():
+                if k == key and start <= m <= end:
+                    merged.setdefault(m, Bucket()).merge(replace(b))
+        return [point(m, merged.get(m)) for m in range(start, end + MINUTE, MINUTE)]
 
-    def devices(self, hours: int, now: float) -> dict[str, Any]:
-        """Usage totals per device (ranked) and for the whole network."""
-        end = int(now // HOUR * HOUR)
-        start = end - (hours - 1) * HOUR
+    def devices(self, now: float) -> dict[str, Any]:
+        """Usage totals for the last 24 hours per device (ranked) and for the whole network."""
+        start, end = self._window(now)
         totals: dict[str, list[float]] = {}  # mac -> [up, down, seconds]
         names: dict[str, str] = {}
         with self.tracker.lock:
             if self._conn is not None:
                 try:
                     for mac, up, down, secs in self._conn.execute(
-                        "SELECT mac, SUM(up_bytes), SUM(down_bytes), SUM(seconds) FROM usage "
-                        "WHERE hour BETWEEN ? AND ? GROUP BY mac", (start, end)):
+                        "SELECT mac, SUM(up_bytes), SUM(down_bytes), SUM(seconds) FROM usage_minute "
+                        "WHERE minute BETWEEN ? AND ? GROUP BY mac", (start, end)):
                         totals[mac] = [up, down, secs]
                     names.update(self._conn.execute("SELECT mac, name FROM devices").fetchall())
                 except sqlite3.Error as exc:
                     self._fail("read", exc)
-            for (h, m), b in self.tracker.buckets.items():
-                if start <= h <= end:
-                    t = totals.setdefault(m, [0, 0, 0])
+            for (m, mac), b in self.tracker.buckets.items():
+                if start <= m <= end:
+                    t = totals.setdefault(mac, [0, 0, 0])
                     t[0] += b.up_bytes
                     t[1] += b.down_bytes
                     t[2] += b.seconds
@@ -303,11 +299,11 @@ def _rates(up: float | None, down: float | None, total: float | None) -> dict[st
     return {"up_bps": round(up or 0), "down_bps": round(down or 0), "total_bps": round(total or 0)}
 
 
-def point(hour: int, b: Bucket | None) -> dict[str, Any]:
-    """The API form of one hour. Hours with nothing counted have no rates."""
-    stamp = datetime.fromtimestamp(hour, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def point(minute: int, b: Bucket | None) -> dict[str, Any]:
+    """The API form of one minute. Minutes with nothing counted have no rates."""
+    stamp = datetime.fromtimestamp(minute, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if b is None or b.seconds <= 0:
-        return {"hour": stamp, "up_bytes": 0, "down_bytes": 0, "seconds": 0, "avg": None, "min": None, "max": None}
+        return {"minute": stamp, "up_bytes": 0, "down_bytes": 0, "seconds": 0, "avg": None, "min": None, "max": None}
     up_avg, down_avg = b.up_bytes / b.seconds, b.down_bytes / b.seconds
 
     def clamp(value: float, low: float | None, high: float | None) -> float:
@@ -318,7 +314,7 @@ def point(hour: int, b: Bucket | None) -> dict[str, Any]:
     down_avg = clamp(down_avg, b.down_min, b.down_max)
     total_avg = clamp((b.up_bytes + b.down_bytes) / b.seconds, b.total_min, b.total_max)
     return {
-        "hour": stamp,
+        "minute": stamp,
         "up_bytes": round(b.up_bytes),
         "down_bytes": round(b.down_bytes),
         "seconds": round(b.seconds),

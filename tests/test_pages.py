@@ -44,6 +44,7 @@ El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
 El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
 El.prototype.addEventListener = function (ev, fn) { this.handlers[ev] = fn; };
 El.prototype.closest = function (tag) { var n = this; while (n) { if (n.tag === tag) return n; n = n.parent; } return null; };
+El.prototype.getBoundingClientRect = function () { return { left: 0, width: 600 }; };
 El.prototype.querySelectorAll = function (sel) {
   var cls = sel.slice(1), found = [];
   (function walk(node) {

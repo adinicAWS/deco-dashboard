@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -21,11 +21,10 @@ from .models import Device
 from .poller import Poller
 from .ranking import top_devices
 from .stats import WINDOW_SECONDS, MetricStats, RateStats
-from .usage import RANGES, UsageStore, UsageTracker
+from .usage import UsageStore, UsageTracker
 
 STATIC_DIR = Path(__file__).parent / "static"
 USAGE_FLUSH_SECONDS = 60.0
-USAGE_PRUNE_SECONDS = 86400.0
 MAC_PATTERN = re.compile(r"^[0-9A-F]{2}(-[0-9A-F]{2}){5}$")
 STARTING = "starting"  # no poll has finished yet
 
@@ -65,17 +64,12 @@ def serialize_device(d: Device, stats: RateStats | None, node: str | None = None
     return out
 
 
-async def _usage_loop(store: UsageStore, retention_days: int, wall_time: Callable[[], float],
+async def _usage_loop(store: UsageStore, wall_time: Callable[[], float],
                       interval: float = USAGE_FLUSH_SECONDS) -> None:
-    """Save pending usage every minute and delete expired usage once a day."""
-    last_prune = float("-inf")
+    """Save pending usage every minute. Each save also deletes rows older than 26 hours."""
     while True:
-        now = wall_time()
-        if now - last_prune >= USAGE_PRUNE_SECONDS:
-            await asyncio.to_thread(store.prune, now, retention_days)
-            last_prune = now
         await asyncio.sleep(interval)
-        await asyncio.to_thread(store.flush)
+        await asyncio.to_thread(store.flush, wall_time())
 
 
 def create_app(
@@ -83,7 +77,6 @@ def create_app(
     *,
     start_poller: bool = True,
     store: UsageStore | None = None,
-    retention_days: int = 365,
     wall_time: Callable[[], float] = time.time,
 ) -> FastAPI:
     """Build the app. With no poller given, build one (and the usage store) from the environment."""
@@ -95,8 +88,7 @@ def create_app(
         setup_logging([user, password])
         owned_client = DecoClient(settings.deco_host, user, password)
         tracker = None
-        retention_days = settings.usage_retention_days
-        if retention_days > 0:
+        if settings.usage_enabled:
             tracker = UsageTracker(settings.poll_interval_seconds)
             store = UsageStore(Path(settings.data_dir) / "usage.db", tracker)
         poller = Poller(owned_client, settings.poll_interval_seconds,
@@ -108,7 +100,7 @@ def create_app(
         usage_task = None
         if store is not None and start_poller:
             await asyncio.to_thread(store.open)
-            usage_task = asyncio.create_task(_usage_loop(store, retention_days, wall_time))
+            usage_task = asyncio.create_task(_usage_loop(store, wall_time))
         try:
             yield
         finally:
@@ -118,7 +110,7 @@ def create_app(
                     with contextlib.suppress(asyncio.CancelledError):
                         await t
             if store is not None and start_poller:
-                await asyncio.to_thread(store.flush)  # keep the last minute of usage
+                await asyncio.to_thread(store.flush, wall_time())  # keep the last minute of usage
                 await asyncio.to_thread(store.close)
             if owned_client:
                 await owned_client.aclose()
@@ -161,33 +153,29 @@ def create_app(
             body["error"] = snap.error
         return JSONResponse(body)
 
-    def _usage_reply(range_: str, build: Callable[[int], dict[str, Any]]) -> JSONResponse:
+    def _usage_reply(build: Callable[[], dict[str, Any]]) -> JSONResponse:
         if store is None:
             return JSONResponse({"error": "usage_disabled"}, status_code=404)
-        hours = RANGES.get(range_)
-        if hours is None:
-            return JSONResponse({"error": "bad_request"}, status_code=400)
-        body = {"range": range_, "estimate": True, **build(hours)}
+        body = {"estimate": True, **build()}
         body["history_available"] = store.available
         return JSONResponse(body)
 
     @app.get("/api/usage/devices")
-    async def api_usage_devices(range_: str = Query("24h", alias="range")) -> JSONResponse:
-        hours = RANGES.get(range_)
-        data = await asyncio.to_thread(store.devices, hours, wall_time()) if store and hours else {}
-        return _usage_reply(range_, lambda _: data)
+    async def api_usage_devices() -> JSONResponse:
+        data = await asyncio.to_thread(store.devices, wall_time()) if store else {}
+        return _usage_reply(lambda: data)
 
     @app.get("/api/usage/series")
-    async def api_usage_series(range_: str = Query("24h", alias="range"), mac: str | None = None) -> JSONResponse:
-        hours = RANGES.get(range_)
+    async def api_usage_series(mac: str | None = None) -> JSONResponse:
+        if store is None:
+            return _usage_reply(dict)
         key = None
         if mac is not None:
             key = mac.upper().replace(":", "-")
             if not MAC_PATTERN.match(key):
-                return JSONResponse({"error": "bad_request"}, status_code=400) if store else \
-                    JSONResponse({"error": "usage_disabled"}, status_code=404)
-        points = await asyncio.to_thread(store.series, hours, key, wall_time()) if store and hours else []
-        return _usage_reply(range_, lambda _: {"mac": key, "points": points})
+                return JSONResponse({"error": "bad_request"}, status_code=400)
+        points = await asyncio.to_thread(store.series, key, wall_time())
+        return _usage_reply(lambda: {"mac": key, "points": points})
 
     @app.get("/compact", include_in_schema=False)
     async def compact_page() -> FileResponse:

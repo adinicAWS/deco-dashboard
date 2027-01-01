@@ -184,12 +184,12 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
 - [ ] 21. Checkpoint
   - Run all tests, run the app against the mock Deco with a few minutes of history, check the charts in both themes and on narrow frames, run the accuracy check on the real Deco, ask the user if questions arise.
 
-- [ ] 22. Simplify usage history to the last 24 hours, per minute
-  - [ ] 22.1 In `UsageTracker` and `UsageStore`, replace the hourly buckets with per-minute buckets: one `usage_minute` table, a flush that upserts and deletes rows older than 26 hours in one transaction, and reads of the last 1,440 minutes that add pending counts. Replace `USAGE_RETENTION_DAYS` with `USAGE_ENABLED` in `Settings`, `.env.example` and the settings tests
+- [x] 22. Simplify usage history to the last 24 hours, per minute
+  - [x] 22.1 In `UsageTracker` and `UsageStore`, replace the hourly buckets with per-minute buckets: one `usage_minute` table, a flush that upserts and deletes rows older than 26 hours in one transaction, and reads of the last 1,440 minutes that add pending counts. Replace `USAGE_RETENTION_DAYS` with `USAGE_ENABLED` in `Settings`, `.env.example` and the settings tests
     - _Requirements: 16.3, 16.4, 16.5, 16.7, 16.8, 16.11, 16.12, 17.2, 17.4_
-  - [ ] 22.2 Remove `range` from both usage endpoints (the last 24 hours only), keep the `mac` check, and change the seed helper to fill per-minute rows for the last 24 hours
+  - [x] 22.2 Remove `range` from both usage endpoints (the last 24 hours only), keep the `mac` check, and change the seed helper to fill per-minute rows for the last 24 hours
     - _Requirements: 17.1, 17.2, 17.3, 17.4, 17.6_
-  - [ ]* 22.3 Update the usage tests and property tests to per-minute buckets
+  - [x]* 22.3 Update the usage tests and property tests to per-minute buckets
     - **Property 14: Usage adds up**
     - **Property 15: Flushing does not change the results**
     - **Property 16: Series covers the range**
@@ -197,11 +197,11 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
     - **Property 18: Rates are consistent**
     - **Property 19: The network row is the whole network**
     - **Validates: Requirements 16.1, 16.2, 16.3, 16.5, 16.7, 16.11, 16.12, 17.1, 17.2, 17.3, 17.4, 17.5**
-  - [ ] 22.4 In the page, remove the range buttons, ask for the 24-hour data, build the stacked area paths and the peak line in `chart-model.js`, find the point under the pointer from its position on one overlay rectangle, label the time axis every 4 hours, and show the minute in the readout
+  - [x] 22.4 In the page, remove the range buttons, ask for the 24-hour data, build the stacked area paths and the peak line in `chart-model.js`, find the point under the pointer from its position on one overlay rectangle, label the time axis every 4 hours, and show the minute in the readout
     - _Requirements: 18.1, 18.3, 18.4, 18.5, 18.6_
-  - [ ]* 22.5 Update the frontend tests: the chart model, the element count of the areas, the pointer lookup, and the requests made
+  - [x]* 22.5 Update the frontend tests: the chart model, the element count of the areas, the pointer lookup, and the requests made
     - _Requirements: 18.3, 18.4, 18.5, 18.6_
-  - [ ] 22.6 Update the README (last 24 hours, per minute, size, and how to drop the old hourly table) and the `Dockerfile`, `compose.yaml` and `.env.example` if needed
+  - [x] 22.6 Update the README (last 24 hours, per minute, size, and how to drop the old hourly table) and the `Dockerfile`, `compose.yaml` and `.env.example` if needed
     - _Requirements: 16.7, 16.8_
 - [ ] 23. Checkpoint
   - Run all tests, run the app against the mock Deco with seeded and live history, check the chart on a wide screen and a phone frame, ask the user if questions arise.

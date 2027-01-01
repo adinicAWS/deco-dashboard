@@ -31,14 +31,9 @@
     </table>
   </div>
   <section id="usage" aria-labelledby="usage-title">
-    <h2 id="usage-title">Usage history</h2>
-    <p class="usage-note">Estimates, worked out from the Deco's speed readings. Times are in your time zone.</p>
+    <h2 id="usage-title">Usage in the last 24 hours</h2>
+    <p class="usage-note">Estimates, worked out from the Deco's speed readings, one point for each minute. Times are in your time zone.</p>
     <div class="usage-controls">
-      <div class="seg" role="group" aria-label="Time range">
-        <button type="button" id="usage-r-24h" aria-pressed="true">24 hours</button>
-        <button type="button" id="usage-r-7d" aria-pressed="false">7 days</button>
-        <button type="button" id="usage-r-30d" aria-pressed="false">30 days</button>
-      </div>
       <div class="seg" role="group" aria-label="Chart view">
         <button type="button" id="usage-v-data" aria-pressed="true">Data used</button>
         <button type="button" id="usage-v-speed" aria-pressed="false">Speed</button>
@@ -46,7 +41,7 @@
       <label>Device <select id="usage-device"><option value="">Whole network</option></select></label>
     </div>
     <p class="legend"><span class="key down"></span>Download <span class="key up"></span>Upload <span class="key peak" id="usage-peak-key" hidden></span><span id="usage-peak-text" hidden>Highest rate</span></p>
-    <p id="usage-readout" aria-live="polite">Hover over or tap a bar for details.</p>
+    <p id="usage-readout" aria-live="polite">Hover over or tap the chart for details.</p>
     <div id="usage-chart"></div>
     <p id="usage-message" hidden></p>
     <div class="table-wrap">
