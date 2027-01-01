@@ -181,8 +181,7 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
     - _Requirements: 19.1_
   - [x] 20.2 Update the README (usage feature, `DATA_DIR`, `USAGE_RETENTION_DAYS`, the volume and how to back it up, the accuracy check)
     - _Requirements: 19.2_
-- [ ] 21. Checkpoint
-  - Run all tests, run the app against the mock Deco with a few minutes of history, check the charts in both themes and on narrow frames, run the accuracy check on the real Deco, ask the user if questions arise.
+- [x] 21. Checkpoint (superseded by task 23, after the move to per-minute history)
 
 - [x] 22. Simplify usage history to the last 24 hours, per minute
   - [x] 22.1 In `UsageTracker` and `UsageStore`, replace the hourly buckets with per-minute buckets: one `usage_minute` table, a flush that upserts and deletes rows older than 26 hours in one transaction, and reads of the last 1,440 minutes that add pending counts. Replace `USAGE_RETENTION_DAYS` with `USAGE_ENABLED` in `Settings`, `.env.example` and the settings tests
