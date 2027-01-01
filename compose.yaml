@@ -1,6 +1,8 @@
 services:
   deco-dashboard:
     container_name: deco-dashboard
+    # Prebuilt by GitHub Actions. `docker compose build` builds the same image locally.
+    image: ghcr.io/adinicaws/deco-dashboard:latest
     build: .
     platform: linux/arm/v7
     restart: unless-stopped

@@ -40,24 +40,39 @@ a wrong password does not use up the Deco's allowed login attempts. Fix `.env`, 
 
 ## Run on the Raspberry Pi
 
-Requires Docker with the Compose plugin.
+Requires Docker with the Compose plugin. GitHub Actions builds the `linux/arm/v7` image on
+every push to `main` and publishes it to `ghcr.io/adinicaws/deco-dashboard`.
 
 ```bash
-git clone <this repository> deco-dashboard && cd deco-dashboard
+git clone https://github.com/adinicAWS/deco-dashboard.git && cd deco-dashboard
 cp .env.example .env
 nano .env                      # set DECO_HOST and DECO_PASSWORD
-docker compose build
+docker compose pull
 docker compose up -d
 ```
+
+If the pull is denied, the package is private. Either make it public (GitHub, package
+settings, change visibility) or log in on the Pi with `docker login ghcr.io` using a
+personal access token that has `read:packages`.
 
 Open `http://<pi-address>:8088/`. Check the service with `curl http://localhost:8088/health`.
 The container uses `restart: unless-stopped`, so it starts again after the Pi reboots.
 
+Update to the latest image: `docker compose pull && docker compose up -d`.
 Logs: `docker compose logs -f`. Stop: `docker compose down`.
+
+### Building on the Pi instead
+
+Use this if you do not want to pull the published image:
+
+```bash
+docker compose build
+docker compose up -d
+```
 
 ### Checking the build on armv7l
 
-This image has not been built on a Pi yet. After `docker compose build`:
+Only needed if you build on the Pi. After `docker compose build`:
 
 ```bash
 uname -m                                    # armv7l
