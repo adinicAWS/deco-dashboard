@@ -7,3 +7,17 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #333; white-space: nowrap; }
 th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.mac { font-family: ui-monospace, monospace; color: #9aa; }
+
+/* Compact layout for small frames, such as a 460x285 iframe in another page.
+   Shows: rank, device, down, up, 60-second average. Ten rows fit in about 250px. */
+@media (max-width: 600px) {
+  body { margin: 2px 4px; font-size: 12px; }
+  h1, .c-mac, .c-total, .c-min, .c-max { display: none; }
+  header { gap: 0.5rem; }
+  #updated { font-size: 11px; line-height: 14px; }
+  #error { font-size: 11px; padding: 2px 6px; margin-bottom: 2px; }
+  table { table-layout: fixed; }
+  th, td { padding: 2px 4px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
+  th:nth-child(1), td:nth-child(1) { width: 18px; }
+  th.num, td.num { width: 22%; }
+}

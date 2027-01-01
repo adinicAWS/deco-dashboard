@@ -20,6 +20,20 @@ time-weighted average over the last 60 seconds. The backend polls the Deco every
 - Credentials are read from the environment only, are redacted from logs, and are never
   returned by the API. `.env` is excluded from git and from the Docker image.
 
+## Embedding in another page
+
+The page can be shown in an `<iframe>` on another dashboard:
+
+```html
+<iframe src="http://<pi-address>:8088/" width="460" height="285" frameborder="0"></iframe>
+```
+
+When the frame is 600 px wide or less, the page switches to a compact layout with five
+columns (rank, device, down, up, 60-second average) so that 10 rows fit in about 285 px.
+The full table, with MAC addresses and the minimum and maximum, shows in wider frames and
+when you open the page directly. The app sends no `X-Frame-Options` header. If you put a
+reverse proxy in front of it, do not add one that blocks framing.
+
 ## Configuration
 
 Settings come from environment variables. Copy `.env.example` to `.env` and fill it in.
