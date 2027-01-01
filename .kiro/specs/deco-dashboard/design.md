@@ -13,10 +13,11 @@ Key decisions:
 - **Sequential poll loop.** Each poll finishes before the next starts, and missed poll times are skipped, so slow Deco responses never pile up requests (9.1).
 - **Stop on rejected credentials.** After `auth_failed` the poller stops logging in until restart, because each failed login uses one of the Deco's allowed attempts (9.3).
 - **Pure ranking function.** Ranking has no I/O and is the main target for property-based tests.
-- **Usage history in SQLite.** The Deco reports only current rates, so the Backend estimates Usage as rate times the time between polls, adding to hourly Usage_Buckets. The smallest unit the page shows is one hour, so only hourly totals are stored, in one SQLite file (standard library `sqlite3`, no new dependency). Counts build up in memory and are added to the current hour's row about once a minute (and on shutdown), which keeps writes to the Pi's SD card low. About 35 devices for a year is roughly 315,000 rows, about 15 MB (16.x, 17.x).
+- **Usage history in SQLite.** The Deco reports only current rates, so the Backend estimates Usage as rate times the time between polls, adding to hourly Usage_Buckets. The smallest unit the page shows is one hour, so only hourly totals are stored, in one SQLite file (standard library `sqlite3`, no new dependency). Counts build up in memory and are added to the current hour's row about once a minute (and on shutdown), which keeps writes to the Pi's SD card low. Each row also holds the seconds counted and the lowest and highest rates of the hour. About 35 devices for a year is roughly 315,000 rows, about 20 MB (16.x, 17.x).
 - **Same gap rule as the stats.** An interval longer than twice the polling interval counts no Usage, exactly as in the 60-second stats, so outages and restarts are gaps and not invented traffic (16.2, 16.10).
 - **History never blocks polling.** Database calls run in a worker thread, and a failed write keeps the counts in memory, up to a limit, and retries at the next flush. Polling and rates carry on (16.9).
 - **Charts are inline SVG.** The usage chart is plain SVG built by a small module with no library and no build step. The bars use the theme's CSS variables, so both themes work (18.7).
+- **Two chart views, because bytes and rates have different units.** "Data used" shows stacked download and upload bytes per hour. "Speed" shows the average download and upload rates stacked as bars, with a marker at the highest total rate of the hour. The minimum appears only in the tooltip, as it is usually zero (18.3, 18.4).
 - **Two separate pages, one API.** `/compact` is a small page in old-style JavaScript, for the embedded Pi dashboard. `/` is the page for browsers and can use modern JavaScript and CSS. They read the same API response, and the small `format.js` rate formatter is shared and written in old-style JavaScript so that both can load it. Neither page needs a build step (10.x).
 - **One set of rows, two layouts.** The full page renders one `<tr>` per Device. Above 700 px the table shows as usual. At 700 px or less, CSS turns the table into cards with `display: grid`: the first line is rank, name, average and a toggle button, the second line is a summary cell (`↓ 2.10 Mbit/s  ↑ 0.10 Mbit/s · Wi-Fi 5 GHz · Kitchen`), and MAC, total, min and max appear below when the card is open. The summary cell is hidden in the wide layout, and the table header is hidden in the card layout. A single tap handler on the table body opens and closes cards, and the set of open MACs survives refreshes, because every refresh rebuilds the rows (14.x).
 - **Theme by CSS `color-scheme`.** The full page's colours use `light-dark()`, so they follow the `color-scheme` property. Auto leaves it at `dark light`, which follows the system. Light and Dark set `data-theme` on the root element, and CSS rules for `[data-theme]` force `color-scheme: light` or `dark`. A small `theme.js`, loaded in the `<head>` before the stylesheet paints, reads the saved choice from `localStorage` and sets `data-theme` at once, so there is no flash. The button in `app.js` cycles Auto, Light, Dark and saves the choice. If `localStorage` throws, the choice only lasts for the visit (15.x).
@@ -144,13 +145,19 @@ class Snapshot:
 ### Usage schema and responses
 
 ```sql
-CREATE TABLE usage (hour INTEGER NOT NULL, mac TEXT NOT NULL,
-                    up_bytes INTEGER NOT NULL, down_bytes INTEGER NOT NULL,
-                    PRIMARY KEY (hour, mac)) WITHOUT ROWID;   -- hour = Unix seconds, floored to the hour (UTC)
+CREATE TABLE usage (
+  hour INTEGER NOT NULL,            -- Unix seconds, floored to the hour (UTC)
+  mac TEXT NOT NULL,                -- device MAC, or '*' for the whole network
+  up_bytes INTEGER NOT NULL, down_bytes INTEGER NOT NULL,
+  seconds REAL NOT NULL,            -- time counted in this hour (gaps left out)
+  up_min INTEGER NOT NULL, up_max INTEGER NOT NULL,          -- bytes per second
+  down_min INTEGER NOT NULL, down_max INTEGER NOT NULL,
+  total_min INTEGER NOT NULL, total_max INTEGER NOT NULL,
+  PRIMARY KEY (hour, mac)) WITHOUT ROWID;
 CREATE TABLE devices (mac TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL);
 ```
 
-The flush adds counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up_bytes = up_bytes + excluded.up_bytes, ...`, and the database uses WAL mode with `synchronous=NORMAL`. Bytes for an interval go to the hour of the poll that ends it, so an interval that crosses an hour boundary is off by at most one polling interval.
+The flush merges counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up_bytes = up_bytes + excluded.up_bytes, seconds = seconds + excluded.seconds, up_max = MAX(up_max, excluded.up_max), up_min = MIN(up_min, excluded.up_min), ...`, and the database uses WAL mode with `synchronous=NORMAL`. The whole network has its own row with `mac = '*'`. Its rates are the sum over all Devices at each poll, because the largest total of the network in an hour is not the sum of each Device's own largest rate. Its bytes are the sum of the Devices' bytes, so that it matches the table. A Sample counts towards an hour's minimum and maximum only when its interval was counted (so not the first Sample after a gap). The average of an hour is bytes divided by seconds counted, which matches the time-weighted averages of the 60-second stats. Bytes for an interval go to the hour of the poll that ends it, so an interval that crosses an hour boundary is off by at most one polling interval.
 
 `GET /api/usage/devices?range=7d`:
 ```json
@@ -161,7 +168,11 @@ The flush adds counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up_b
 `GET /api/usage/series?range=7d&mac=AA-BB-CC-DD-EE-01` (leave out `mac` for the network):
 ```json
 {"range": "7d", "estimate": true, "history_available": true, "mac": "AA-BB-CC-DD-EE-01",
- "points": [{"hour": "2026-12-31T10:00:00Z", "up_bytes": 0, "down_bytes": 52000000}]}
+ "points": [{"hour": "2026-12-31T10:00:00Z", "up_bytes": 900000, "down_bytes": 52000000, "seconds": 3540,
+             "avg": {"up_bps": 254, "down_bps": 14690, "total_bps": 14944},
+             "min": {"up_bps": 0, "down_bps": 0, "total_bps": 0},
+             "max": {"up_bps": 40000, "down_bps": 610000, "total_bps": 640000}},
+            {"hour": "2026-12-31T11:00:00Z", "up_bytes": 0, "down_bytes": 0, "seconds": 0, "avg": null, "min": null, "max": null}]}
 ```
 
 ## Error Handling
@@ -275,7 +286,7 @@ For any sequence of polls, the total of all Usage_Buckets (upload plus download)
 
 ### Property 15: Flushing does not change the results
 
-For any sequence of polls and any points at which the counts are flushed to the database, the usage results read afterwards are the same as without flushing, and no Usage is counted twice.
+For any sequence of polls and any points at which the counts are flushed to the database, the usage results read afterwards (bytes, seconds, minimum, maximum and average) are the same as without flushing, and no Usage is counted twice.
 
 **Validates: Requirements 16.5, 17.5**
 
@@ -290,3 +301,11 @@ For any range and any data, the series has exactly N points, one for each hour, 
 For any rows and retention period, pruning deletes exactly the rows older than the period and keeps all others.
 
 **Validates: Requirements 16.7**
+
+### Property 18: Hourly rates are consistent
+For any sequence of polls and any hour with counted Samples, for upload, download and total, the minimum is at most the average and the average is at most the maximum, the minimum and maximum equal the lowest and highest counted Sample rate of that hour, and the average equals the hour's bytes divided by its seconds counted.
+**Validates: Requirements 16.11, 17.2**
+
+### Property 19: The network row is the whole network
+For any sequence of polls with several Devices, the network row's maximum total rate in an hour equals the highest sum of all Devices' rates at one poll in that hour, and is at most the sum of the Devices' own maximum total rates.
+**Validates: Requirements 16.12**

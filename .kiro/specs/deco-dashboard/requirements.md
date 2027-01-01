@@ -26,7 +26,7 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 - **Full_Page**: The Frontend page at `/`, for normal browser windows. It can use the features of current browsers.
 - **Card_Layout**: The Full_Page layout for narrow screens, in which each Device is shown as a card instead of a table row.
 - **Usage**: An estimate of the data a Device sent and received, in bytes, worked out from its rates and the time between polls.
-- **Usage_Bucket**: The Usage of one Device during one hour (UTC), split into upload and download bytes.
+- **Usage_Bucket**: The Usage of one Device, or of the whole network, during one hour (UTC), split into upload and download bytes, together with the seconds counted and the lowest and highest upload, download and total rates of the Samples counted in that hour.
 - **Usage_Store**: The SQLite database on disk that holds the Usage_Buckets and the latest name of each Device.
 - **Devcontainer**: The development container defined under `.devcontainer/` for this project.
 - **Pi**: The Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l, Docker installed) that hosts the Dashboard.
@@ -211,7 +211,7 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 #### Acceptance Criteria
 1. WHEN a poll succeeds, THE Backend SHALL estimate the Usage of each Device as its upload and download rates multiplied by the time since the previous successful poll that included that Device.
 2. IF the time since the previous poll that included a Device is longer than twice the polling interval, THEN THE Backend SHALL count no Usage for that interval.
-3. THE Backend SHALL add each estimate to the Usage_Bucket of the current hour (UTC) for that Device, keyed by MAC address.
+3. THE Backend SHALL add each estimate, and the time it covers, to the Usage_Bucket of the current hour (UTC) for that Device, keyed by MAC address.
 4. THE Backend SHALL keep the Usage_Store in a SQLite database in a directory set in Config, with a default of `/data`, and SHALL create the database if it does not exist.
 5. THE Backend SHALL write new Usage to the Usage_Store at most once a minute and when it shuts down, so that a crash loses at most about a minute of Usage.
 6. THE Backend SHALL store the latest name of each Device with its Usage, so that Devices that are no longer connected keep their names in the history.
@@ -219,13 +219,15 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 8. WHERE the retention period is set to 0, THE Backend SHALL NOT record or serve Usage.
 9. IF the Usage_Store cannot be opened or written, THEN THE Backend SHALL keep polling and serving rate data, SHALL keep the unwritten Usage in memory up to a fixed limit, SHALL log the failure without credentials, and SHALL report that history is unavailable in the Usage API.
 10. WHEN the Backend restarts, THE Backend SHALL continue the history from the Usage_Store and SHALL count no Usage for the time it was not running.
+11. THE Backend SHALL record in each Usage_Bucket the lowest and the highest upload rate, download rate and total rate (upload plus download) of the Samples that were counted in that hour, so that the average, minimum and maximum of an hour can be shown.
+12. THE Backend SHALL keep a separate Usage_Bucket for the whole network, in which the rates are those of the network as a whole at each poll (the sum over all Devices) and not a sum of each Device's own minimum or maximum.
 
 ### Requirement 17: Usage API
 **User Story:** As a developer of the Frontend, I want an API for usage history, so that the page can draw charts without touching the database.
 #### Acceptance Criteria
 1. THE Backend SHALL provide `GET /api/usage/devices` with a `range` of `24h`, `7d` or `30d`, returning for every Device with Usage in that range its name, MAC address, upload bytes and download bytes, ordered by total bytes descending, and the same totals for the whole network.
-2. THE Backend SHALL provide `GET /api/usage/series` with a `range` and an optional `mac`, returning one point for every hour in the range, with the hour start (UTC), upload bytes and download bytes, and a zero for hours with no Usage.
-3. WHERE no `mac` is given, THE Backend SHALL return the sum over all Devices.
+2. THE Backend SHALL provide `GET /api/usage/series` with a `range` and an optional `mac`, returning one point for every hour in the range, with the hour start (UTC), upload bytes, download bytes, the seconds counted, and the average, minimum and maximum upload, download and total rates. For an hour with no Usage the bytes SHALL be zero and the rates SHALL be empty.
+3. WHERE no `mac` is given, THE Backend SHALL return the Usage_Buckets of the whole network.
 4. THE Backend SHALL define a range of N hours as the current hour and the N-1 hours before it.
 5. THE Backend SHALL include in its results the Usage that has not yet been written to the Usage_Store.
 6. IF the `range` or `mac` value is not valid, THEN THE Backend SHALL return status 400 with the error `bad_request`.
@@ -237,9 +239,9 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 #### Acceptance Criteria
 1. THE Full_Page SHALL show a Usage section with a choice of range: 24 hours, 7 days or 30 days.
 2. THE Full_Page SHALL let the user choose the whole network or one Device, with the Devices ordered by Usage in the chosen range.
-3. THE Full_Page SHALL draw a chart with one bar for every hour in the range, with download and upload stacked and drawn in different colours.
-4. THE Full_Page SHALL show the hour and the download and upload amounts of a bar when the user hovers over it or taps it.
-5. THE Full_Page SHALL show times in the time zone of the browser and data amounts in human-readable units (for example MB and GB).
+3. THE Full_Page SHALL draw a chart with one bar for every hour in the range and a choice of two views: "Data used", with download and upload bytes stacked in different colours, and "Speed", with the average download and upload rates stacked and a marker at the highest total rate of that hour.
+4. THE Full_Page SHALL show, when the user hovers over or taps a bar, the hour, the download and upload bytes, and the average, minimum and maximum rates for download, upload and total.
+5. THE Full_Page SHALL show times in the time zone of the browser, data amounts in human-readable units (for example MB and GB), and rates in the same units as the rest of the page.
 6. THE Full_Page SHALL show a table of the Devices with their download, upload and total Usage in the range, and choosing a table row SHALL select that Device for the chart.
 7. THE Full_Page SHALL draw the charts without a charting library or build step, SHALL follow the chosen colour theme, and SHALL fit in a width of 320 px without horizontal scrolling.
 8. THE Full_Page SHALL update the Usage section at most once a minute and SHALL NOT slow the refresh of the rates.
