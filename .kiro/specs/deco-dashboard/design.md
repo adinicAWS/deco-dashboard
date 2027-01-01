@@ -13,6 +13,10 @@ Key decisions:
 - **Sequential poll loop.** Each poll finishes before the next starts, and missed poll times are skipped, so slow Deco responses never pile up requests (9.1).
 - **Stop on rejected credentials.** After `auth_failed` the poller stops logging in until restart, because each failed login uses one of the Deco's allowed attempts (9.3).
 - **Pure ranking function.** Ranking has no I/O and is the main target for property-based tests.
+- **Usage history in SQLite.** The Deco reports only current rates, so the Backend estimates Usage as rate times the time between polls, adding to hourly Usage_Buckets. The smallest unit the page shows is one hour, so only hourly totals are stored, in one SQLite file (standard library `sqlite3`, no new dependency). Counts build up in memory and are added to the current hour's row about once a minute (and on shutdown), which keeps writes to the Pi's SD card low. About 35 devices for a year is roughly 315,000 rows, about 15 MB (16.x, 17.x).
+- **Same gap rule as the stats.** An interval longer than twice the polling interval counts no Usage, exactly as in the 60-second stats, so outages and restarts are gaps and not invented traffic (16.2, 16.10).
+- **History never blocks polling.** Database calls run in a worker thread, and a failed write keeps the counts in memory, up to a limit, and retries at the next flush. Polling and rates carry on (16.9).
+- **Charts are inline SVG.** The usage chart is plain SVG built by a small module with no library and no build step. The bars use the theme's CSS variables, so both themes work (18.7).
 - **Two separate pages, one API.** `/compact` is a small page in old-style JavaScript, for the embedded Pi dashboard. `/` is the page for browsers and can use modern JavaScript and CSS. They read the same API response, and the small `format.js` rate formatter is shared and written in old-style JavaScript so that both can load it. Neither page needs a build step (10.x).
 - **One set of rows, two layouts.** The full page renders one `<tr>` per Device. Above 700 px the table shows as usual. At 700 px or less, CSS turns the table into cards with `display: grid`: the first line is rank, name, average and a toggle button, the second line is a summary cell (`↓ 2.10 Mbit/s  ↑ 0.10 Mbit/s · Wi-Fi 5 GHz · Kitchen`), and MAC, total, min and max appear below when the card is open. The summary cell is hidden in the wide layout, and the table header is hidden in the card layout. A single tap handler on the table body opens and closes cards, and the set of open MACs survives refreshes, because every refresh rebuilds the rows (14.x).
 - **Theme by CSS `color-scheme`.** The full page's colours use `light-dark()`, so they follow the `color-scheme` property. Auto leaves it at `dark light`, which follows the system. Light and Dark set `data-theme` on the root element, and CSS rules for `[data-theme]` force `color-scheme: light` or `dark`. A small `theme.js`, loaded in the `<head>` before the stylesheet paints, reads the saved choice from `localStorage` and sets `data-theme` at once, so there is no flash. The button in `app.js` cycles Auto, Light, Dark and saves the choice. If `localStorage` throws, the choice only lasts for the visit (15.x).
@@ -42,7 +46,7 @@ flowchart LR
 
 | Component | Responsibility | Requirements |
 |---|---|---|
-| `config.py` (`Settings`) | Load env vars: `DECO_HOST`, `DECO_USERNAME`, `DECO_PASSWORD`, `POLL_INTERVAL_SECONDS` (default 5), `NODE_REFRESH_SECONDS` (default 60, 0 disables), `BIND_HOST` (default `0.0.0.0`), `PORT` (default 8088). Fail fast on missing values. | 2.5, 4.1, 4.4, 5.5 |
+| `config.py` (`Settings`) | Load env vars: `DATA_DIR` (default `/data`), `USAGE_RETENTION_DAYS` (default 365, 0 turns usage recording off), `DECO_HOST`, `DECO_USERNAME`, `DECO_PASSWORD`, `POLL_INTERVAL_SECONDS` (default 5), `NODE_REFRESH_SECONDS` (default 60, 0 disables), `BIND_HOST` (default `0.0.0.0`), `PORT` (default 8088). Fail fast on missing values. | 2.5, 4.1, 4.4, 5.5 |
 | `deco_client.py` (`DecoClient`) | `login()`, `list_clients() -> list[Device]`. Re-login and retry once on session expiry. Raises `DecoError` with a category (`unreachable`, `auth_failed`, `bad_response`). | 2.1-2.4 |
 | `ranking.py` | `top_devices(devices, n=10, *, score=None) -> list[Device]`. Sort by the score descending, then MAC ascending. The score defaults to current Bandwidth. `app.py` passes the 60-second average Bandwidth, or the current Bandwidth when a Device has no Samples. | 1.1-1.5 |
 | `stats.py` (`StatsStore`) | `record(devices, now)`, `stats_for(mac, now) -> RateStats`. Keeps Samples for the last 60 seconds per MAC, prunes old Samples and idle devices, computes min, max and time-weighted average, excluding gaps longer than twice the poll interval. | 8.1-8.6, 8.9 |
@@ -50,7 +54,9 @@ flowchart LR
 | `app.py` | Routes: `GET /api/top-devices` (devices with Rate_Stats), `GET /health`, `GET /compact` (the compact page), static files at `/`. Errors map to 502/503 JSON with category only. | 1.x, 2.4, 5.6, 8.7, 8.8 |
 | `deco_client.py` additions | `list_nodes() -> list[Node]` (unit nickname and MAC), `list_node_clients(node_mac) -> set[str]` (MACs attached to that unit). `list_clients()` also parses Connection and skips Devices reported not online. All reads share one helper that re-authenticates once on session expiry. | 2.3, 11.3, 12.1, 12.2, 12.4 |
 | `poller.py` additions | A node refresher that runs every `NODE_REFRESH_SECONDS` (default 60, 0 disables), builds a MAC to nickname map, and keeps the last map on failure. It runs in the same sequential loop, so it never overlaps a poll. | 12.2-12.5 |
-| `static/` | Full page: `index.html`, `app.js` (an ES module using `fetch`), `style.css`, `theme.js` (loaded in the head). Compact page: `compact.html`, `compact.js`, `compact.css` (old-style JavaScript with `XMLHttpRequest`). Shared: `format.js` (rate, connection and card summary formatting, old-style JavaScript). Fetches the API on the reported interval, formats rates, shows errors and last-update time. The full page also shows Rate_Stats, Network_Totals, Connection and Deco_Unit. | 3.1-3.5, 8.10, 10.x, 11.4, 12.6 |
+| `usage.py` (`UsageTracker`, `UsageStore`) | `UsageTracker.record(devices, mono_now, wall_now)` estimates bytes per Device and keeps pending counts in memory. `UsageStore` wraps SQLite: `flush(pending, names)` adds the counts with an upsert, `prune(older_than)` deletes old rows, `devices(range)` and `series(range, mac)` read rows and add the pending counts. Reads and writes run in a worker thread. | 16.x, 17.x |
+| `app.py` additions | `GET /api/usage/devices`, `GET /api/usage/series`. A background task flushes every 60 seconds, prunes once a day, and flushes once more on shutdown. | 16.5, 16.7, 17.x |
+| `static/` | Full page: `index.html`, `app.js` (an ES module using `fetch`), `style.css`, `theme.js` (loaded in the head), `usage.js` (the Usage section: range, device choice, SVG chart, table). Compact page: `compact.html`, `compact.js`, `compact.css` (old-style JavaScript with `XMLHttpRequest`). Shared: `format.js` (rate, connection, card summary and data-size formatting, old-style JavaScript). Fetches the API on the reported interval, formats rates, shows errors and last-update time. The full page also shows Rate_Stats, Network_Totals, Connection and Deco_Unit. | 3.1-3.5, 8.10, 10.x, 11.4, 12.6 |
 | `logging_setup.py` | Log filter that redacts secret values. | 4.2 |
 | `mock_deco/` | Small server that mimics the Deco endpoints with randomized rates. | 6.5, 7.1 |
 | `.devcontainer/` | `devcontainer.json`, `postCreateCommand` for dependency install, forwarded port. | 6.x |
@@ -135,10 +141,34 @@ class Snapshot:
 
 **Time-weighted average.** For Samples s1..sn in the window, each Sample s(i) (i > 1) is weighted by `t(i) - t(i-1)`. If `t(i) - t(i-1)` exceeds twice the polling interval, that interval gets weight 0 (the gap is excluded, not treated as zero). With one Sample, min, max and avg all equal that Sample. A Device with no Samples in the window has no stats.
 
+### Usage schema and responses
+
+```sql
+CREATE TABLE usage (hour INTEGER NOT NULL, mac TEXT NOT NULL,
+                    up_bytes INTEGER NOT NULL, down_bytes INTEGER NOT NULL,
+                    PRIMARY KEY (hour, mac)) WITHOUT ROWID;   -- hour = Unix seconds, floored to the hour (UTC)
+CREATE TABLE devices (mac TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL);
+```
+
+The flush adds counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up_bytes = up_bytes + excluded.up_bytes, ...`, and the database uses WAL mode with `synchronous=NORMAL`. Bytes for an interval go to the hour of the poll that ends it, so an interval that crosses an hour boundary is off by at most one polling interval.
+
+`GET /api/usage/devices?range=7d`:
+```json
+{"range": "7d", "estimate": true, "history_available": true,
+ "network": {"up_bytes": 120000000, "down_bytes": 5400000000},
+ "devices": [{"name": "TV", "mac": "AA-BB-CC-DD-EE-01", "up_bytes": 1000000, "down_bytes": 2100000000}]}
+```
+`GET /api/usage/series?range=7d&mac=AA-BB-CC-DD-EE-01` (leave out `mac` for the network):
+```json
+{"range": "7d", "estimate": true, "history_available": true, "mac": "AA-BB-CC-DD-EE-01",
+ "points": [{"hour": "2026-12-31T10:00:00Z", "up_bytes": 0, "down_bytes": 52000000}]}
+```
+
 ## Error Handling
 
 - Deco unreachable, timeout: `DecoError(unreachable)`. The poller keeps the previous snapshot and records the error category. It retries on the next interval. The 20-second request timeout can exceed the interval, so the loop is sequential and skips missed cycles (9.1).
 - Wrong credentials: `DecoError(auth_failed)`. The poller keeps the previous snapshot, reports the category, and stops polling until restart so it does not use up the Deco's login attempts (9.3).
+- Usage_Store failure: the counts stay in memory (up to a fixed limit, the oldest dropped first) and the next flush retries. The Usage API reports `history_available: false` while the store is failing (16.9).
 - Failed poll: no Samples are recorded, and existing Samples age out of the window normally (9.4, 9.5).
 - Expired session: one automatic re-login and retry, then the error path above.
 - Malformed response: `DecoError(bad_response)`.
@@ -195,29 +225,68 @@ For any required setting removed from an otherwise valid environment, startup fa
 **Validates: Requirements 4.4**
 
 ### Property 7: Window membership
+
 For any sequence of recorded Samples and any current time, `stats_for` uses exactly the Samples no older than 60 seconds, and `sample_count` equals their number.
+
 **Validates: Requirements 8.2, 8.3, 8.7**
 
 ### Property 8: Stats bounds
+
 For any non-empty Stats_Window, `min <= avg <= max` holds for upload, download and Bandwidth, and `min` and `max` equal the smallest and largest Sample values.
+
 **Validates: Requirements 8.3**
 
 ### Property 9: Time-weighted average and gap exclusion
+
 For any Samples at increasing times, the average equals the sum of each Sample value times its weight divided by the total weight. Gaps longer than twice the polling interval have weight 0, so inserting a long gap between two runs of identical values never changes the average.
+
 **Validates: Requirements 8.4, 8.5**
 
 ### Property 10: Absent devices and idle cleanup
+
 For any poll sequence, a Device absent from a poll gains no Sample from it, and a Device with no Sample for 60 seconds has no stored Samples.
+
 **Validates: Requirements 8.6, 8.9**
 
 ### Property 11: Network totals equal the sums
+
 For any list of Devices reported online, `totals.device_count` equals their number, and the totals for upload, download and Bandwidth equal the sums over all of them, including Devices outside the Top_Devices.
+
 **Validates: Requirements 11.1, 11.2**
 
 ### Property 12: Offline Devices are excluded
+
 For any Deco client list with some entries marked not online, those entries appear in neither the Network_Totals nor the Top_Devices.
+
 **Validates: Requirements 11.3**
 
 ### Property 13: Connection mapping is total
+
 For any `connection_type` and `wire_type` values, the parsed Connection is one of `wired`, `wifi_2_4`, `wifi_5` or `None`.
+
 **Validates: Requirements 12.1**
+
+
+### Property 14: Usage adds up
+
+For any sequence of polls, the total of all Usage_Buckets (upload plus download) equals the sum over consecutive poll pairs of rate times interval, leaving out intervals longer than twice the polling interval.
+
+**Validates: Requirements 16.1, 16.2, 16.3**
+
+### Property 15: Flushing does not change the results
+
+For any sequence of polls and any points at which the counts are flushed to the database, the usage results read afterwards are the same as without flushing, and no Usage is counted twice.
+
+**Validates: Requirements 16.5, 17.5**
+
+### Property 16: Series covers the range
+
+For any range and any data, the series has exactly N points, one for each hour, in order, with zero for hours without Usage, and the sum of its points equals the total Usage of that Device in the range.
+
+**Validates: Requirements 17.2, 17.3, 17.4**
+
+### Property 17: Retention removes only old rows
+
+For any rows and retention period, pruning deletes exactly the rows older than the period and keeps all others.
+
+**Validates: Requirements 16.7**
