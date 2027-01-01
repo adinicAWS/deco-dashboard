@@ -19,6 +19,8 @@ function setTimeout(f, ms) { timers.push({ f: f, ms: ms }); }
 var NARROW_MATCH = true;
 var window = globalThis; // as in a browser, window properties are globals
 window.matchMedia = function () { return { matches: NARROW_MATCH }; };
+window.addEventListener = function () {};
+function clearTimeout() {}
 function El(tag) {
   this.tag = tag; this.children = []; this.parent = null; this.hidden = false; this.textContent = "";
   this.className = ""; this.title = ""; this.dataset = {}; this.attrs = {}; this.classes = []; this.handlers = {};
@@ -42,6 +44,18 @@ El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
 El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
 El.prototype.addEventListener = function (ev, fn) { this.handlers[ev] = fn; };
 El.prototype.closest = function (tag) { var n = this; while (n) { if (n.tag === tag) return n; n = n.parent; } return null; };
+El.prototype.querySelectorAll = function (sel) {
+  var cls = sel.slice(1), found = [];
+  (function walk(node) {
+    for (var i = 0; i < node.children.length; i++) {
+      var c = node.children[i];
+      var all = " " + c.className + " " + (c.attrs["class"] || "") + " ";
+      if (all.indexOf(" " + cls + " ") >= 0) found.push(c);
+      walk(c);
+    }
+  })(this);
+  return found;
+};
 El.prototype.querySelector = function (sel) {
   var cls = sel.slice(1);
   for (var i = 0; i < this.children.length; i++) {
@@ -61,7 +75,8 @@ var localStorage = {
 };
 var document = {
   documentElement: new El("html"),
-  getElementById: function (id) { return els[id]; },
+  getElementById: function (id) { if (!els[id]) els[id] = new El("div"); return els[id]; },
+  createElementNS: function (ns, t) { return new El(t); },
   createElement: function (t) { return new El(t); },
   createDocumentFragment: function () { var f = new El("frag"); f.frag = true; return f; },
 };

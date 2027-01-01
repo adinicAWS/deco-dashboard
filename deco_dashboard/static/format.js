@@ -33,3 +33,25 @@ function formatSummary(d) {
   if (d.node) parts.push(d.node);
   return parts.join(" \u00b7 ");
 }
+
+// Data amounts in decimal units (1 MB = 1000 kB), for the usage history.
+function formatBytes(bytes) {
+  if (typeof bytes !== "number" || !isFinite(bytes) || bytes < 0) return "\u2013";
+  var units = ["B", "kB", "MB", "GB", "TB"];
+  var i = 0;
+  var v = bytes;
+  function text(value, index) {
+    return index === 0 ? String(Math.round(value)) : value.toFixed(value < 10 ? 2 : value < 100 ? 1 : 0);
+  }
+  while (v >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+  }
+  var s = text(v, i);
+  if (parseFloat(s) >= 1000 && i < units.length - 1) {
+    v /= 1000;
+    i++;
+    s = text(v, i);
+  }
+  return s + " " + units[i];
+}

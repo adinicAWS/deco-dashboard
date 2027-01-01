@@ -1,0 +1,117 @@
+"""The usage section of the full page, run against a stub page."""
+import json
+from pathlib import Path
+
+import pytest
+
+from deco_dashboard.usage import Bucket, point
+from tests.test_pages import DOM, drain, load
+
+quickjs = pytest.importorskip("quickjs")
+
+STATIC = Path(__file__).parent.parent / "deco_dashboard" / "static"
+BASE = 1_798_761_600
+MAC = "AA-BB-CC-DD-EE-01"
+
+
+def series_body(history=True, with_data=True):
+    pts = []
+    for i in range(24):
+        b = None
+        if with_data and i >= 21:
+            b = Bucket()
+            b.add(100, 2000 + i, 3600)
+            b.add(900, 9000, 1)  # a short burst, so the maximum is above the average
+        pts.append(point(BASE - (23 - i) * 3600, b))
+    return {"range": "24h", "estimate": True, "history_available": history, "mac": None, "points": pts}
+
+
+DEVICES = {"range": "24h", "estimate": True, "history_available": True,
+           "network": {"up_bytes": 1, "down_bytes": 2},
+           "devices": [{"name": "TV", "mac": MAC, "up_bytes": 10, "down_bytes": 2_000_000},
+                       {"name": "<b>Phone</b>", "mac": "AA-BB-CC-DD-EE-02", "up_bytes": 5, "down_bytes": 100}]}
+
+FETCH = """
+var FETCH_LOG = [];
+function fetch(url) {
+  FETCH_LOG.push(url);
+  var r = ROUTE(url);
+  return Promise.resolve({ status: r.status, json: function () { return Promise.resolve(r.body); } });
+}
+"""
+
+
+def page(series=None, devices=DEVICES, status=200):
+    ctx = quickjs.Context()
+    ctx.eval(DOM)
+    ctx.set("SERIES", json.dumps(series or series_body()))
+    ctx.set("DEVICES", json.dumps(devices))
+    ctx.set("STATUS", status)
+    ctx.eval("""function ROUTE(url) {
+        var body = url.indexOf("/series") >= 0 ? JSON.parse(SERIES) : JSON.parse(DEVICES);
+        return { status: STATUS, body: body };
+    }""")
+    ctx.eval(FETCH)
+    load(ctx, "format.js", "chart-model.js", "usage.js")
+    drain(ctx)
+    return ctx
+
+
+def count(ctx, cls):
+    return ctx.eval(f"els['usage-chart'].querySelectorAll('.{cls}').length")
+
+
+def test_chart_has_a_hit_area_per_hour_and_bars_only_for_hours_with_data():
+    ctx = page()
+    assert count(ctx, "hit") == 24 and count(ctx, "bar-down") == 3 and count(ctx, "bar-up") == 3
+    assert count(ctx, "peak-mark") == 0  # the speed view draws those
+    assert ctx.eval("els['usage-message'].hidden") is True
+
+
+def test_tapping_a_bar_shows_the_hour_details():
+    ctx = page()
+    ctx.eval("els['usage-chart'].handlers.click({ target: els['usage-chart'].querySelectorAll('.hit')[23] })")
+    text = ctx.eval("els['usage-readout'].textContent")
+    assert "Data" in text and "Max" in text and "Min" in text
+
+
+def test_speed_view_draws_peak_marks():
+    ctx = page()
+    ctx.eval("els['usage-v-speed'].handlers.click()")
+    assert count(ctx, "peak-mark") == 3 and ctx.eval("els['usage-peak-key'].hidden") is False
+    assert ctx.eval("els['usage-v-speed'].attrs['aria-pressed']") == "true"
+    assert ctx.eval("els['usage-v-data'].attrs['aria-pressed']") == "false"
+    assert ctx.eval("FETCH_LOG.length") == 2  # switching the view asks for nothing new
+
+
+def test_changing_range_and_device_reloads_with_the_right_parameters():
+    ctx = page()
+    ctx.eval("els['usage-r-7d'].handlers.click()")
+    drain(ctx)
+    log = json.loads(ctx.eval("JSON.stringify(FETCH_LOG)"))
+    assert log[-2].endswith("/api/usage/series?range=7d") and log[-1].endswith("/api/usage/devices?range=7d")
+    ctx.eval("els['usage-rows'].handlers.click({ target: els['usage-rows'].children[0].children[0] })")
+    drain(ctx)
+    last_series = [u for u in json.loads(ctx.eval("JSON.stringify(FETCH_LOG)")) if "/series" in u][-1]
+    assert last_series == f"/api/usage/series?range=7d&mac={MAC}"
+    assert ctx.eval("els['usage-rows'].children[0].classList.contains('selected')") is True
+
+
+def test_device_names_are_shown_as_text():
+    ctx = page()
+    assert ctx.eval("els['usage-rows'].children[1].children[0].textContent") == "<b>Phone</b>"
+
+
+def test_messages_for_off_unavailable_and_empty():
+    off = page(status=404)
+    assert "turned off" in off.eval("els['usage-message'].textContent") and off.eval("els['usage-message'].hidden") is False
+    down = page(series=series_body(history=False))
+    assert "could not be saved" in down.eval("els['usage-message'].textContent")
+    assert count(down, "hit") == 24  # still draws what it has
+    none = page(series=series_body(with_data=False))
+    assert "No usage recorded yet" in none.eval("els['usage-message'].textContent")
+
+
+def test_compact_page_is_unchanged_by_usage():
+    for f in ("compact.html", "compact.js", "compact.css"):
+        assert "usage" not in (STATIC / f).read_text().lower(), f

@@ -8,6 +8,56 @@ A web page that shows the 10 devices using the most bandwidth on a TP-Link Deco 
 It shows each device's current upload and download rate, plus the minimum, maximum and
 time-weighted average over the last 60 seconds. The backend polls the Deco every 5 seconds.
 
+## Usage history
+
+The Deco app does not show usage over time. The dashboard estimates it: each poll adds the
+device's download and upload rate times the time since the last poll to the current hour. The
+hourly totals go into a small SQLite database. The full page shows them in a "Usage history"
+section: pick 24 hours, 7 days or 30 days, pick the whole network or one device, and choose
+between two views.
+
+- **Data used:** bars of download and upload bytes for each hour.
+- **Speed:** bars of the average download and upload rate for each hour, with a mark at the
+  highest total rate in that hour. Hover over or tap a bar for the hour's data, average,
+  maximum and minimum.
+
+The amounts are estimates, because the Deco reports only current speeds. Time when the dashboard
+or the Deco was not running is not counted. Devices are identified by MAC address, so a phone
+that uses a random MAC address per network can appear as more than one device.
+
+The database is `usage.db` in `DATA_DIR`. With Docker Compose it lives in the `deco-data` volume,
+which keeps it across restarts and image updates. Hourly rows for about 35 devices take roughly
+20 MB per year. Rows older than `USAGE_RETENTION_DAYS` are deleted once a day.
+
+Back up the volume:
+
+```bash
+docker run --rm -v deco-dashboard_deco-data:/data -v "$PWD":/backup debian:bookworm-slim \
+  tar czf /backup/deco-data.tgz -C /data .
+```
+
+(The volume name starts with the project folder name. `docker volume ls` shows it.)
+
+### Checking the estimates
+
+Run this from a device on your network that is otherwise quiet. It downloads a file of known
+size and prints how much usage the dashboard recorded for that device over the same time:
+
+```bash
+python scripts/check_usage.py --mac AA-BB-CC-DD-EE-01 \
+  --dashboard http://<pi-address>:8088 \
+  --download https://proof.ovh.net/files/100Mb.dat
+```
+
+Use the MAC address that the dashboard shows for the device running the script. The recorded
+figure should be close to the download size. Other traffic from that device adds to it.
+
+To try the charts without waiting, fill a database with made-up history and point the app at it:
+
+```bash
+python -m mock_deco.seed_usage ./data 30
+```
+
 ## Security notes
 
 - **The page has no login.** Anyone who can reach the port can see device names and MAC
@@ -51,6 +101,8 @@ Settings come from environment variables. Copy `.env.example` to `.env` and fill
 | `DECO_PASSWORD` | none | The Deco owner's (TP-Link ID) password. Manager accounts do not work. |
 | `POLL_INTERVAL_SECONDS` | `5` | How often the Deco is polled |
 | `NODE_REFRESH_SECONDS` | `60` | How often to look up which Deco unit each device uses. `0` turns it off. |
+| `USAGE_RETENTION_DAYS` | `365` | How many days of hourly usage history to keep. `0` turns usage history off. |
+| `DATA_DIR` | `data` (`/data` in the container) | Folder for the usage database |
 | `BIND_HOST` | `0.0.0.0` | Listen address |
 | `PORT` | `8088` | Listen port |
 
@@ -126,6 +178,8 @@ attempt and prints the busiest devices.
   and the time of the last good update. With no data, it returns 502 or 503 and
   `{"error": "<category>"}` (`unreachable`, `auth_failed`, `bad_response`, or `starting`).
 - `GET /compact`: the compact page. `GET /`: the full page.
+- `GET /api/usage/series?range=24h|7d|30d&mac=<MAC>`: one point per hour with bytes, seconds counted, and average, minimum and maximum rates. Leave out `mac` for the whole network.
+- `GET /api/usage/devices?range=24h|7d|30d`: per-device download and upload totals, ranked, and the network totals. Both return 404 when usage history is turned off.
 - `GET /health`: `{"status": "ok"}` while the service is running.
 
 Rates are in bytes per second in the API and shown as bit rates (kbit/s, Mbit/s, Gbit/s) on the page.

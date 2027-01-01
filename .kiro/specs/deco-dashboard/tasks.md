@@ -145,12 +145,12 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   - [ ] 16.3 Check both themes on the local test page
     - _Requirements: 15.2, 15.3_
 
-- [ ] 17. Record usage
-  - [ ] 17.1 Add `DATA_DIR` and `USAGE_RETENTION_DAYS` to `Settings`, `.env.example`, `.gitignore` (`data/`), and a named volume for `/data` in `compose.yaml` and the `Dockerfile` (`/data` owned by the app user)
+- [x] 17. Record usage
+  - [x] 17.1 Add `DATA_DIR` and `USAGE_RETENTION_DAYS` to `Settings`, `.env.example`, `.gitignore` (`data/`), and a named volume for `/data` in `compose.yaml` and the `Dockerfile` (`/data` owned by the app user)
     - _Requirements: 16.4, 16.7, 16.8_
-  - [ ] 17.2 Implement `usage.py`: `UsageTracker` (estimates, gap rule, hourly buckets with seconds counted and minimum and maximum rates, the whole-network bucket, pending counts) and `UsageStore` (schema, WAL, upsert flush with MIN and MAX merging, prune, reads that add pending counts, worker-thread calls, in-memory limit on failure)
+  - [x] 17.2 Implement `usage.py`: `UsageTracker` (estimates, gap rule, hourly buckets with seconds counted and minimum and maximum rates, the whole-network bucket, pending counts) and `UsageStore` (schema, WAL, upsert flush with MIN and MAX merging, prune, reads that add pending counts, worker-thread calls, in-memory limit on failure)
     - _Requirements: 16.1, 16.2, 16.3, 16.4, 16.5, 16.6, 16.7, 16.9, 16.10, 16.11, 16.12, 17.5_
-  - [ ]* 17.3 Write property tests for totals, flush equivalence, series coverage, and retention
+  - [x]* 17.3 Write property tests for totals, flush equivalence, series coverage, and retention
     - **Property 14: Usage adds up**
     - **Property 15: Flushing does not change the results**
     - **Property 16: Series covers the range**
@@ -158,28 +158,28 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
     - **Property 18: Hourly rates are consistent**
     - **Property 19: The network row is the whole network**
     - **Validates: Requirements 16.1, 16.2, 16.3, 16.5, 16.7, 16.11, 16.12, 17.2, 17.3, 17.4, 17.5**
-  - [ ] 17.4 Connect the tracker to the poller, and start the flush, daily prune and shutdown flush in `app.py`
+  - [x] 17.4 Connect the tracker to the poller, and start the flush, daily prune and shutdown flush in `app.py`
     - _Requirements: 16.1, 16.5, 16.7, 16.10_
-  - [ ]* 17.5 Write example tests for restart continuation, a gap after an outage, an unwritable database (polling continues, history reported unavailable), and retention 0
+  - [x]* 17.5 Write example tests for restart continuation, a gap after an outage, an unwritable database (polling continues, history reported unavailable), and retention 0
     - _Requirements: 16.8, 16.9, 16.10_
-- [ ] 18. Implement the usage API
-  - [ ] 18.1 Add `GET /api/usage/devices` and `GET /api/usage/series` (with seconds and average, minimum and maximum rates per hour) with range and MAC validation
+- [x] 18. Implement the usage API
+  - [x] 18.1 Add `GET /api/usage/devices` and `GET /api/usage/series` (with seconds and average, minimum and maximum rates per hour) with range and MAC validation
     - _Requirements: 17.1, 17.2, 17.3, 17.4, 17.6, 17.7, 17.8_
-  - [ ]* 18.2 Write example tests for both endpoints, the 400 responses, zero-filled hours, the estimate flag, and results that include unflushed Usage
+  - [x]* 18.2 Write example tests for both endpoints, the 400 responses, zero-filled hours, the estimate flag, and results that include unflushed Usage
     - _Requirements: 17.1, 17.2, 17.5, 17.6, 17.7_
-- [ ] 19. Implement the usage charts
-  - [ ] 19.1 Add `formatBytes` to `format.js`, with tests
+- [x] 19. Implement the usage charts
+  - [x] 19.1 Add `formatBytes` to `format.js`, with tests
     - _Requirements: 18.5_
-  - [ ] 19.2 Add the Usage section to the full page: range buttons, a Data used and Speed view switch, device choice, SVG stacked bars (and the peak marker in the Speed view) with a hover and tap readout that includes the minimum, the device table, the estimate note, empty and unavailable messages, and a refresh of at most once a minute
+  - [x] 19.2 Add the Usage section to the full page: range buttons, a Data used and Speed view switch, device choice, SVG stacked bars (and the peak marker in the Speed view) with a hover and tap readout that includes the minimum, the device table, the estimate note, empty and unavailable messages, and a refresh of at most once a minute
     - _Requirements: 18.1, 18.2, 18.3, 18.4, 18.5, 18.6, 18.8, 18.9, 18.10_
-  - [ ] 19.3 Style the section for both themes and for widths from 320 px
+  - [x] 19.3 Style the section for both themes and for widths from 320 px
     - _Requirements: 18.7_
-  - [ ]* 19.4 Write example tests for the chart builder and the section's behaviour against a stub page, and check the compact page is unchanged
+  - [x]* 19.4 Write example tests for the chart builder and the section's behaviour against a stub page, and check the compact page is unchanged
     - _Requirements: 18.3, 18.4, 18.6, 18.9, 18.11_
-- [ ] 20. Check the estimates and document
-  - [ ] 20.1 Write `scripts/check_usage.py` that reads the recorded Usage of a device before and after a transfer of known size and prints both
+- [x] 20. Check the estimates and document
+  - [x] 20.1 Write `scripts/check_usage.py` that reads the recorded Usage of a device before and after a transfer of known size and prints both
     - _Requirements: 19.1_
-  - [ ] 20.2 Update the README (usage feature, `DATA_DIR`, `USAGE_RETENTION_DAYS`, the volume and how to back it up, the accuracy check)
+  - [x] 20.2 Update the README (usage feature, `DATA_DIR`, `USAGE_RETENTION_DAYS`, the volume and how to back it up, the accuracy check)
     - _Requirements: 19.2_
 - [ ] 21. Checkpoint
   - Run all tests, run the app against the mock Deco with a few minutes of history, check the charts in both themes and on narrow frames, run the accuracy check on the real Deco, ask the user if questions arise.

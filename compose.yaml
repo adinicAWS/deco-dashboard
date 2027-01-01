@@ -10,5 +10,11 @@ services:
     environment:
       # Inside the container the server must listen on all interfaces.
       BIND_HOST: 0.0.0.0
+    volumes:
+      # Usage history. A named volume keeps it across restarts and image updates.
+      - deco-data:/data
     ports:
       - "${PORT:-8088}:${PORT:-8088}"
+
+volumes:
+  deco-data:

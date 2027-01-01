@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from .deco_client import AUTH_FAILED, BAD_RESPONSE, SESSION_EXPIRED_REASON, DecoClient, DecoError
 from .models import Snapshot
 from .stats import StatsStore
+from .usage import UsageTracker
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ class Poller:
         stats: StatsStore | None = None,
         *,
         node_refresh: float = 60.0,
+        usage: UsageTracker | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -36,6 +38,7 @@ class Poller:
         self.stats = stats or StatsStore(interval)
         self.snapshot = Snapshot(devices=[], updated_at=None, error=None)
         self.halted = False
+        self.usage = usage  # records hourly usage from each successful poll
         self.node_refresh = node_refresh  # seconds between Deco unit lookups; 0 turns them off
         self.node_map: dict[str, str] = {}  # device MAC -> Deco unit name
         self._next_node_refresh: float | None = None  # None: due now
@@ -63,7 +66,10 @@ class Poller:
             log.exception("Unexpected error while polling the Deco")
             self._fail(BAD_RESPONSE)
             return
-        self.stats.record(devices, self._clock())
+        mono = self._clock()
+        self.stats.record(devices, mono)
+        if self.usage is not None:
+            self.usage.record(devices, mono, self._wall_clock().timestamp())
         self.snapshot = Snapshot(devices=devices, updated_at=self._wall_clock(), error=None)
 
     def _fail(self, category: str, reason: str | None = None) -> None:

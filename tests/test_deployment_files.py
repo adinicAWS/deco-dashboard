@@ -30,3 +30,11 @@ def test_dockerfile_settings():
     assert "FROM python:3.11-slim-bookworm" in text
     assert "piwheels.org/simple" in text
     assert "USER app" in text
+
+
+def test_usage_data_volume_and_ignores():
+    compose = (ROOT / "compose.yaml").read_text()
+    assert "deco-data:/data" in compose and "\nvolumes:\n  deco-data:" in compose
+    docker = (ROOT / "Dockerfile").read_text()
+    assert "chown app /data" in docker and "ENV DATA_DIR=/data" in docker
+    assert "data/" in lines(".gitignore") and "data" in lines(".dockerignore")

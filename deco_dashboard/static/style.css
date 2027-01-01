@@ -7,6 +7,8 @@
   --row: light-dark(#ffffff, #171b20);
   --err-bg: light-dark(#fde8e8, #4a1a1a);
   --err-line: light-dark(#e08a8a, #a33);
+  --down: light-dark(#2563eb, #60a5fa);
+  --up: light-dark(#d97706, #fbbf24);
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
@@ -77,3 +79,43 @@ td.summary, td.toggle { display: none; }
 #theme { font: inherit; font-size: 0.85rem; color: var(--fg); background: var(--row); border: 1px solid var(--line);
          border-radius: 6px; padding: 0.2rem 0.6rem; cursor: pointer; }
 #theme:hover { border-color: var(--muted); }
+
+/* Usage history */
+#usage { margin-top: 1.75rem; }
+#usage h2 { font-size: 1.15rem; margin: 0 0 0.25rem; }
+.usage-note, #usage-message { color: var(--muted); font-size: 0.85rem; margin: 0 0 0.75rem; }
+.usage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.5rem; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; font-size: 0.85rem; padding: 0.3rem 0.75rem; border: 0; background: var(--row); color: var(--fg); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--down); color: light-dark(#fff, #0b1220); font-weight: 600; }
+#usage-device { font: inherit; font-size: 0.85rem; background: var(--row); color: var(--fg); border: 1px solid var(--line);
+                border-radius: 6px; padding: 0.3rem 0.5rem; max-width: 100%; }
+.legend { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.25rem; }
+.legend .key { display: inline-block; width: 0.7rem; height: 0.7rem; margin: 0 0.3rem 0 0.6rem; border-radius: 2px; vertical-align: -0.05rem; }
+.legend .key:first-child { margin-left: 0; }
+.legend .key.down { background: var(--down); }
+.legend .key.up { background: var(--up); }
+.legend .key.peak { height: 0.2rem; background: var(--fg); vertical-align: 0.15rem; }
+#usage-readout { min-height: 2.6em; margin: 0 0 0.25rem; color: var(--muted); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+#usage-chart { background: var(--row); border: 1px solid var(--line); border-radius: 8px; padding: 0.25rem; margin-bottom: 0.75rem; }
+#usage-chart svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.bar-down { fill: var(--down); }
+.bar-up { fill: var(--up); }
+.peak-mark { stroke: var(--fg); stroke-width: 2; }
+.grid-line { stroke: var(--line); stroke-width: 1; }
+.axis-text { fill: var(--muted); font: 11px system-ui, sans-serif; }
+.hit { fill: transparent; cursor: pointer; }
+.hit:hover, .hit.selected { fill: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.12)); }
+#usage-table tbody tr { cursor: pointer; }
+#usage-table tbody tr:hover, #usage-table tbody tr.selected { background: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.07)); }
+#usage-table td:first-child { max-width: 45vw; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 700px) {
+  /* The device table is a plain table again on phones; the cards rule above targets #rows only. */
+  #usage-table, #usage-table tbody { display: table; }
+  #usage-table thead { display: table-header-group; }
+  #usage-table tbody { display: table-row-group; }
+  #usage-table tbody tr { display: table-row; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+  #usage-table td { display: table-cell; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--line); }
+  #usage .table-wrap { border: 1px solid var(--line); background: var(--row); overflow-x: auto; }
+}

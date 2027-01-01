@@ -12,7 +12,10 @@ COPY pyproject.toml ./
 COPY deco_dashboard ./deco_dashboard
 RUN pip install .
 
-RUN useradd --system --no-create-home app
+RUN useradd --system --no-create-home app \
+ && mkdir /data && chown app /data
+ENV DATA_DIR=/data
+VOLUME /data
 USER app
 
 EXPOSE 8088
