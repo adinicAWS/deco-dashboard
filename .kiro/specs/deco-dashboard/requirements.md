@@ -26,9 +26,8 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 - **Full_Page**: The Frontend page at `/`, for normal browser windows. It can use the features of current browsers.
 - **Card_Layout**: The Full_Page layout for narrow screens, in which each Device is shown as a card instead of a table row.
 - **Usage**: An estimate of the data a Device sent and received, in bytes, worked out from its rates and the time between polls.
-- **Usage_Bucket**: The Usage of one Device, or of the whole network, during one hour (UTC), split into upload and download bytes, together with the seconds counted and the lowest and highest upload, download and total rates of the Samples counted in that hour.
+- **Usage_Bucket**: The Usage of one Device, or of the whole network, during one minute (UTC), split into upload and download bytes, together with the seconds counted and the lowest and highest upload, download and total rates of the Samples counted in that minute.
 - **Usage_Store**: The SQLite database on disk that holds the Usage_Buckets and the latest name of each Device.
-- **Minute_Bucket**: A Usage_Bucket for one minute (UTC) instead of one hour, with the same contents.
 - **Devcontainer**: The development container defined under `.devcontainer/` for this project.
 - **Pi**: The Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l, Docker installed) that hosts the Dashboard.
 - **Container_Image**: The Docker image built from the project Dockerfile, targeting `linux/arm/v7`.
@@ -208,74 +207,52 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 
 
 ### Requirement 16: Usage recording
-**User Story:** As a home network owner, I want the dashboard to remember how much data each device used, so that I can see usage over time, which the Deco app does not show.
+**User Story:** As a home network owner, I want the dashboard to remember how much each device used over the last day, so that I can see what happened, which the Deco app does not show.
 #### Acceptance Criteria
 1. WHEN a poll succeeds, THE Backend SHALL estimate the Usage of each Device as its upload and download rates multiplied by the time since the previous successful poll that included that Device.
 2. IF the time since the previous poll that included a Device is longer than twice the polling interval, THEN THE Backend SHALL count no Usage for that interval.
-3. THE Backend SHALL add each estimate, and the time it covers, to the Usage_Bucket of the current hour (UTC) for that Device, keyed by MAC address.
+3. THE Backend SHALL add each estimate, and the time it covers, to the Usage_Bucket of the current minute (UTC) for that Device, keyed by MAC address.
 4. THE Backend SHALL keep the Usage_Store in a SQLite database in a directory set in Config, with a default of `/data`, and SHALL create the database if it does not exist.
-5. THE Backend SHALL write new Usage to the Usage_Store at most once a minute and when it shuts down, so that a crash loses at most about a minute of Usage.
+5. THE Backend SHALL keep polling at the polling interval set in Config (5 seconds by default) and SHALL write new Usage to the Usage_Store at most once a minute and when it shuts down, so that a crash loses at most about a minute of Usage.
 6. THE Backend SHALL store the latest name of each Device with its Usage, so that Devices that are no longer connected keep their names in the history.
-7. THE Backend SHALL delete Usage_Buckets older than a retention period set in Config, with a default of 365 days, at least once a day.
-8. WHERE the retention period is set to 0, THE Backend SHALL NOT record or serve Usage.
+7. THE Backend SHALL delete Usage_Buckets older than 26 hours each time it writes to the Usage_Store, so that only the last 24 hours, with a margin, are kept.
+8. WHERE usage history is turned off in Config, THE Backend SHALL NOT record or serve Usage.
 9. IF the Usage_Store cannot be opened or written, THEN THE Backend SHALL keep polling and serving rate data, SHALL keep the unwritten Usage in memory up to a fixed limit, SHALL log the failure without credentials, and SHALL report that history is unavailable in the Usage API.
 10. WHEN the Backend restarts, THE Backend SHALL continue the history from the Usage_Store and SHALL count no Usage for the time it was not running.
-11. THE Backend SHALL record in each Usage_Bucket the lowest and the highest upload rate, download rate and total rate (upload plus download) of the Samples that were counted in that hour, so that the average, minimum and maximum of an hour can be shown.
+11. THE Backend SHALL record in each Usage_Bucket the lowest and the highest upload rate, download rate and total rate (upload plus download) of the Samples that were counted in that minute, so that the average, minimum and maximum of a minute can be shown.
 12. THE Backend SHALL keep a separate Usage_Bucket for the whole network, in which the rates are those of the network as a whole at each poll (the sum over all Devices) and not a sum of each Device's own minimum or maximum.
 
 ### Requirement 17: Usage API
 **User Story:** As a developer of the Frontend, I want an API for usage history, so that the page can draw charts without touching the database.
 #### Acceptance Criteria
-1. THE Backend SHALL provide `GET /api/usage/devices` with a `range` of `24h`, `7d` or `30d`, returning for every Device with Usage in that range its name, MAC address, upload bytes and download bytes, ordered by total bytes descending, and the same totals for the whole network.
-2. THE Backend SHALL provide `GET /api/usage/series` with a `range` and an optional `mac`, returning one point for every hour in the range, with the hour start (UTC), upload bytes, download bytes, the seconds counted, and the average, minimum and maximum upload, download and total rates. For an hour with no Usage the bytes SHALL be zero and the rates SHALL be empty.
+1. THE Backend SHALL provide `GET /api/usage/devices`, returning for every Device with Usage in the last 24 hours its name, MAC address, upload bytes and download bytes, ordered by total bytes descending, and the same totals for the whole network.
+2. THE Backend SHALL provide `GET /api/usage/series` with an optional `mac`, returning one point for every minute of the last 24 hours, with the minute start (UTC), upload bytes, download bytes, the seconds counted, and the average, minimum and maximum upload, download and total rates. For a minute with no Usage the bytes SHALL be zero and the rates SHALL be empty.
 3. WHERE no `mac` is given, THE Backend SHALL return the Usage_Buckets of the whole network.
-4. THE Backend SHALL define a range of N hours as the current hour and the N-1 hours before it.
+4. THE Backend SHALL define the last 24 hours as the current minute and the 1,439 minutes before it, so that the series has exactly 1,440 points.
 5. THE Backend SHALL include in its results the Usage that has not yet been written to the Usage_Store.
-6. IF the `range` or `mac` value is not valid, THEN THE Backend SHALL return status 400 with the error `bad_request`.
+6. IF the `mac` value is not valid, THEN THE Backend SHALL return status 400 with the error `bad_request`.
 7. THE Backend SHALL mark every Usage result as an estimate and SHALL state whether history is available.
 8. THE Backend SHALL answer these requests from the Usage_Store and memory only, without requests to the Deco_Mesh.
 
-### Requirement 18: Usage charts on the full page
-**User Story:** As a home network owner, I want to pick a device and a time range and see its usage hour by hour, so that I can tell when a device used its data.
+### Requirement 18: Usage chart on the full page
+**User Story:** As a home network owner, I want to pick a device and see its usage minute by minute over the last day, so that I can tell when a device was busy.
 #### Acceptance Criteria
-1. THE Full_Page SHALL show a Usage section with a choice of range: 24 hours, 7 days or 30 days.
+1. THE Full_Page SHALL show a Usage section for the last 24 hours.
 2. THE Full_Page SHALL let the user choose the whole network or one Device, with the whole network first and the Devices after it in alphabetical order of name, ignoring case.
-3. THE Full_Page SHALL draw a chart with one bar for every hour in the range and a choice of two views: "Data used", with download and upload bytes stacked in different colours, and "Speed", with the average download and upload rates stacked and a marker at the highest total rate of that hour.
-4. THE Full_Page SHALL show, when the user hovers over or taps a bar, the hour, the download and upload bytes, and the average, minimum and maximum rates for download, upload and total.
-5. THE Full_Page SHALL show times in the time zone of the browser, data amounts in human-readable units (for example MB and GB), and rates in the same units as the rest of the page.
-6. THE Full_Page SHALL show a table of the Devices with their download, upload and total Usage in the range, and choosing a table row SHALL select that Device for the chart.
-7. THE Full_Page SHALL draw the charts without a charting library or build step, SHALL follow the chosen colour theme, and SHALL fit in a width of 320 px without horizontal scrolling.
-8. THE Full_Page SHALL update the Usage section at most once a minute and SHALL NOT slow the refresh of the rates.
-9. IF history is unavailable, or there is no Usage yet, THEN THE Full_Page SHALL say so in place of the chart.
-10. THE Full_Page SHALL say that the amounts are estimates.
-11. THE Compact_Page SHALL NOT show Usage.
-12. THE Full_Page SHALL keep the labels of the chart axes fully visible, whatever their length.
+3. THE Full_Page SHALL draw a chart with one point for every minute, in two views: "Data used", with the download and upload bytes stacked as areas in different colours, and "Speed", with the average download and upload rates stacked as areas and a line at the highest total rate of each minute.
+4. THE Full_Page SHALL use a small fixed number of drawing elements for the chart, whatever the number of points.
+5. WHEN the user moves the pointer over the chart or taps it, THE Full_Page SHALL show the minute, the download and upload bytes, and the average, minimum and maximum rates for download, upload and total of the point under the pointer.
+6. THE Full_Page SHALL show times in the time zone of the browser, with labels on the time axis every 4 hours, data amounts in human-readable units (for example MB and GB), and rates in the same units as the rest of the page.
+7. THE Full_Page SHALL show a table of the Devices with their download, upload and total Usage in the last 24 hours, and choosing a table row SHALL select that Device for the chart.
+8. THE Full_Page SHALL draw the chart without a charting library or build step, SHALL follow the chosen colour theme, and SHALL fit in a width of 320 px without horizontal scrolling.
+9. THE Full_Page SHALL update the Usage section at most once a minute and SHALL NOT slow the refresh of the rates.
+10. IF history is unavailable, or there is no Usage yet, THEN THE Full_Page SHALL say so in place of the chart.
+11. THE Full_Page SHALL say that the amounts are estimates.
+12. THE Compact_Page SHALL NOT show Usage.
+13. THE Full_Page SHALL keep the labels of the chart axes fully visible, whatever their length.
 
 ### Requirement 19: Checking the estimates
 **User Story:** As a home network owner, I want to know how close the estimates are, so that I know how far to trust them.
 #### Acceptance Criteria
 1. THE Dashboard SHALL include a script that reads the recorded Usage of a Device before and after a transfer of known size, and prints the difference next to the size of the transfer.
 2. THE Dashboard documentation SHALL describe how to run that check.
-
-### Requirement 20: Per-minute usage for the last 24 hours
-**User Story:** As a home network owner, I want to see each device's speed minute by minute over the last day, so that I can see short bursts that an hourly chart hides.
-#### Acceptance Criteria
-1. THE Backend SHALL keep Minute_Buckets, for each Device and for the whole network, built from the same polls and with the same gap rule as the hourly Usage_Buckets.
-2. THE Backend SHALL keep polling at the polling interval set in Config (5 seconds by default) and SHALL write new Minute_Buckets to the Usage_Store together with the hourly Usage_Buckets at most once a minute and when it shuts down.
-3. THE Backend SHALL delete Minute_Buckets older than 26 hours each time it writes to the Usage_Store.
-4. WHEN the Backend restarts, THE Backend SHALL continue the Minute_Buckets from the Usage_Store and SHALL count nothing for the time it was not running.
-5. THE Backend SHALL accept `resolution=minute` with `range=24h` on `GET /api/usage/series`, and SHALL return one point for every minute of the range (the current minute and the 1439 before it), each with the minute start (UTC) and the same fields as an hourly point.
-6. THE Backend SHALL use `resolution=hour` when no resolution is given, and SHALL return status 400 with the error `bad_request` for any other resolution, or for `resolution=minute` with a range other than `24h`.
-7. THE Backend SHALL include in its results the counts that have not yet been written to the Usage_Store.
-8. WHERE the retention period is 0, THE Backend SHALL NOT record or serve Minute_Buckets.
-9. IF the Usage_Store cannot be opened or written, THEN THE Backend SHALL behave as in Requirement 16.9 for Minute_Buckets too.
-
-### Requirement 21: Per-minute chart
-**User Story:** As a home network owner, I want the 24-hour chart to show every minute, so that I can see what a device did at a particular time.
-#### Acceptance Criteria
-1. THE Full_Page SHALL draw the 24 hours range of the Usage section from Minute_Buckets, with one point for each minute, and SHALL draw the 7 days and 30 days ranges from hourly Usage_Buckets as before.
-2. THE Full_Page SHALL draw a chart with more than 300 points as stacked areas, and a chart with 300 points or fewer as bars, and SHALL use a fixed small number of drawing elements for the areas whatever the number of points.
-3. IN the Speed view, THE Full_Page SHALL draw the highest total rate of each point as a line over the areas or bars.
-4. WHEN the user moves the pointer over the chart or taps it, THE Full_Page SHALL show the details (time, data, average, minimum and maximum rates) of the point under the pointer, for any number of points.
-5. THE Full_Page SHALL label the time axis of the 24 hours range every 4 hours in the time zone of the browser.
-6. THE Full_Page SHALL offer the per-minute chart for the whole network and for each Device.

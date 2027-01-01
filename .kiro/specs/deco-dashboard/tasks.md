@@ -184,32 +184,27 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
 - [ ] 21. Checkpoint
   - Run all tests, run the app against the mock Deco with a few minutes of history, check the charts in both themes and on narrow frames, run the accuracy check on the real Deco, ask the user if questions arise.
 
-- [ ] 22. Record per-minute usage
-  - [ ] 22.1 Add Minute_Buckets to `UsageTracker` (same content and gap rule), the `usage_minute` table and its upsert and 26-hour prune in `UsageStore.flush`, and minute reads that add unflushed counts; raise the in-memory limit to fit both kinds of bucket
-    - _Requirements: 20.1, 20.2, 20.3, 20.4, 20.7, 20.8, 20.9_
-  - [ ]* 22.2 Write property tests for minutes adding up to the hour, the minute series and flush equivalence, and the 26-hour retention
-    - **Property 20: Minutes add up to the hour**
-    - **Property 21: Minute series covers the range**
-    - **Property 22: Minute rows are kept for 26 hours**
-    - **Validates: Requirements 20.1, 20.2, 20.3, 20.5, 20.7**
-  - [ ] 22.3 Add `resolution` to `GET /api/usage/series` with validation
-    - _Requirements: 20.5, 20.6_
-  - [ ]* 22.4 Write example tests for the minute API, the 400 responses, restart continuation, and a failing database
-    - _Requirements: 20.4, 20.5, 20.6, 20.9_
-- [ ] 23. Draw the per-minute chart
-  - [ ] 23.1 In `chart-model.js`, accept minute points (labels every 4 hours, readout text with the minute) and build the area and peak-line paths for more than 300 points
-    - _Requirements: 21.2, 21.3, 21.5_
-  - [ ] 23.2 In `usage.js`, ask for `resolution=minute` for the 24 hours range, draw areas above 300 points, and find the point under the pointer from its position on one overlay rectangle for every range
-    - _Requirements: 21.1, 21.2, 21.3, 21.4, 21.6_
-  - [ ]* 23.3 Write example tests for the minute model, the area drawing (element count), pointer lookup, and the requests made for each range
-    - _Requirements: 21.1, 21.2, 21.4, 21.5_
-  - [x] 23.4 Keep the chart axis labels fully visible (fixed), with a test
-    - _Requirements: 18.12_
-- [ ] 24. Document and check
-  - [ ] 24.1 Update the README (per-minute 24-hour chart, storage size, what is kept) and the seed helper to fill minute rows
-    - _Requirements: 20.1, 20.3_
-- [ ] 25. Checkpoint
-  - Run all tests, run the app against the mock Deco with seeded and live history, check the 24-hour per-minute chart on a wide screen and a phone frame, ask the user if questions arise.
+- [ ] 22. Simplify usage history to the last 24 hours, per minute
+  - [ ] 22.1 In `UsageTracker` and `UsageStore`, replace the hourly buckets with per-minute buckets: one `usage_minute` table, a flush that upserts and deletes rows older than 26 hours in one transaction, and reads of the last 1,440 minutes that add pending counts. Replace `USAGE_RETENTION_DAYS` with `USAGE_ENABLED` in `Settings`, `.env.example` and the settings tests
+    - _Requirements: 16.3, 16.4, 16.5, 16.7, 16.8, 16.11, 16.12, 17.2, 17.4_
+  - [ ] 22.2 Remove `range` from both usage endpoints (the last 24 hours only), keep the `mac` check, and change the seed helper to fill per-minute rows for the last 24 hours
+    - _Requirements: 17.1, 17.2, 17.3, 17.4, 17.6_
+  - [ ]* 22.3 Update the usage tests and property tests to per-minute buckets
+    - **Property 14: Usage adds up**
+    - **Property 15: Flushing does not change the results**
+    - **Property 16: Series covers the range**
+    - **Property 17: Old rows are deleted and only old rows**
+    - **Property 18: Rates are consistent**
+    - **Property 19: The network row is the whole network**
+    - **Validates: Requirements 16.1, 16.2, 16.3, 16.5, 16.7, 16.11, 16.12, 17.1, 17.2, 17.3, 17.4, 17.5**
+  - [ ] 22.4 In the page, remove the range buttons, ask for the 24-hour data, build the stacked area paths and the peak line in `chart-model.js`, find the point under the pointer from its position on one overlay rectangle, label the time axis every 4 hours, and show the minute in the readout
+    - _Requirements: 18.1, 18.3, 18.4, 18.5, 18.6_
+  - [ ]* 22.5 Update the frontend tests: the chart model, the element count of the areas, the pointer lookup, and the requests made
+    - _Requirements: 18.3, 18.4, 18.5, 18.6_
+  - [ ] 22.6 Update the README (last 24 hours, per minute, size, and how to drop the old hourly table) and the `Dockerfile`, `compose.yaml` and `.env.example` if needed
+    - _Requirements: 16.7, 16.8_
+- [ ] 23. Checkpoint
+  - Run all tests, run the app against the mock Deco with seeded and live history, check the chart on a wide screen and a phone frame, ask the user if questions arise.
 
 ## Task Dependency Graph
 
@@ -244,16 +239,16 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   { "id": 25, "tasks": ["19.3", "19.4", "20.1"] },
   { "id": 26, "tasks": ["20.2"] },
   { "id": 27, "tasks": ["21"] },
-  { "id": 28, "tasks": ["22.1", "23.4"] },
-  { "id": 29, "tasks": ["22.2", "22.3", "23.1"] },
-  { "id": 30, "tasks": ["22.4", "23.2"] },
-  { "id": 31, "tasks": ["23.3", "24.1"] },
-  { "id": 32, "tasks": ["25"] }
+  { "id": 28, "tasks": ["22.1"] },
+  { "id": 29, "tasks": ["22.2", "22.4"] },
+  { "id": 30, "tasks": ["22.3", "22.5", "22.6"] },
+  { "id": 31, "tasks": ["23"] }
 ]
 }
 ```
 
 ## Notes
+- Tasks 17 to 21 built usage history with hourly buckets and a 365-day retention. Task 22 replaces that with per-minute buckets for the last 24 hours only, so the 7 and 30 day ranges and the retention setting are gone.
 
 - Tasks marked with `*` are optional tests and can be skipped for a faster first version.
 - TP-Link publishes no official Deco API, so task 4.1 includes a research step against an open-source reference.

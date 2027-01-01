@@ -13,13 +13,12 @@ Key decisions:
 - **Sequential poll loop.** Each poll finishes before the next starts, and missed poll times are skipped, so slow Deco responses never pile up requests (9.1).
 - **Stop on rejected credentials.** After `auth_failed` the poller stops logging in until restart, because each failed login uses one of the Deco's allowed attempts (9.3).
 - **Pure ranking function.** Ranking has no I/O and is the main target for property-based tests.
-- **Usage history in SQLite.** The Deco reports only current rates, so the Backend estimates Usage as rate times the time between polls, adding to hourly Usage_Buckets. The smallest unit the page shows is one hour, so only hourly totals are stored, in one SQLite file (standard library `sqlite3`, no new dependency). Counts build up in memory and are added to the current hour's row about once a minute (and on shutdown), which keeps writes to the Pi's SD card low. Each row also holds the seconds counted and the lowest and highest rates of the hour. About 35 devices for a year is roughly 315,000 rows, about 20 MB (16.x, 17.x).
+- **Usage history in SQLite, for the last 24 hours only.** The Deco reports only current rates, so the Backend estimates Usage as rate times the time between polls, adding to per-minute Usage_Buckets, one for each Device and one for the whole network. Only the last 24 hours are shown, so rows older than 26 hours are deleted on every flush and the database stays small: about 1,500 minutes for 37 devices is roughly 60,000 rows, about 6 MB. Nothing is kept for weeks or months, so there is no long-term history that could have gaps in it. Polling stays at 5 seconds and the counts stay in memory until the once-a-minute flush, which writes about 40 rows and is light for the SD card (16.x, 17.x).
 - **Same gap rule as the stats.** An interval longer than twice the polling interval counts no Usage, exactly as in the 60-second stats, so outages and restarts are gaps and not invented traffic (16.2, 16.10).
 - **History never blocks polling.** Database calls run in a worker thread, and a failed write keeps the counts in memory, up to a limit, and retries at the next flush. Polling and rates carry on (16.9).
-- **Minute buckets beside the hourly ones.** The tracker adds each counted interval to an hourly bucket and to a minute bucket with the same content (bytes, seconds counted, lowest and highest rates). A second table `usage_minute` holds the minutes. Polling stays at 5 seconds and nothing extra is written between flushes: each minute's point is built from the 12 polls in it. Minute rows older than 26 hours are deleted during each flush, so the table holds about 1,500 minutes for each device, roughly 60,000 rows and about 6 MB. Each flush writes about 75 rows (37 hourly, 37 minute, and names), which is small for the SD card (20.x).
-- **Areas, not thousands of bars, for the minute chart.** 1,440 points as bars would need about 4,000 SVG elements. Above 300 points the chart draws one path for the download area, one for the upload area and one for the peak line. The hover and tap readout finds the point from the pointer position on one overlay rectangle, so it works for any number of points (21.x).
+- **Areas, not thousands of bars.** 1,440 points as bars would need about 4,000 SVG elements, so the chart draws one path for the download area, one for the upload area and one for the peak line. The hover and tap readout finds the minute from the pointer position on one overlay rectangle (18.x).
 - **Charts are inline SVG.** The usage chart is plain SVG built by a small module with no library and no build step. The bars use the theme's CSS variables, so both themes work (18.7).
-- **Two chart views, because bytes and rates have different units.** "Data used" shows stacked download and upload bytes per hour. "Speed" shows the average download and upload rates stacked as bars, with a marker at the highest total rate of the hour. The minimum appears only in the tooltip, as it is usually zero (18.3, 18.4).
+- **Two chart views, because bytes and rates have different units.** "Data used" shows stacked download and upload bytes per minute. "Speed" shows the average download and upload rates of each minute stacked, with a line at the highest total rate in that minute. The minimum appears only in the tooltip, as it is usually zero (18.3, 18.5).
 - **Two separate pages, one API.** `/compact` is a small page in old-style JavaScript, for the embedded Pi dashboard. `/` is the page for browsers and can use modern JavaScript and CSS. They read the same API response, and the small `format.js` rate formatter is shared and written in old-style JavaScript so that both can load it. Neither page needs a build step (10.x).
 - **One set of rows, two layouts.** The full page renders one `<tr>` per Device. Above 700 px the table shows as usual. At 700 px or less, CSS turns the table into cards with `display: grid`: the first line is rank, name, average and a toggle button, the second line is a summary cell (`↓ 2.10 Mbit/s  ↑ 0.10 Mbit/s · Wi-Fi 5 GHz · Kitchen`), and MAC, total, min and max appear below when the card is open. The summary cell is hidden in the wide layout, and the table header is hidden in the card layout. A single tap handler on the table body opens and closes cards, and the set of open MACs survives refreshes, because every refresh rebuilds the rows (14.x).
 - **Theme by CSS `color-scheme`.** The full page's colours use `light-dark()`, so they follow the `color-scheme` property. Auto leaves it at `dark light`, which follows the system. Light and Dark set `data-theme` on the root element, and CSS rules for `[data-theme]` force `color-scheme: light` or `dark`. A small `theme.js`, loaded in the `<head>` before the stylesheet paints, reads the saved choice from `localStorage` and sets `data-theme` at once, so there is no flash. The button in `app.js` cycles Auto, Light, Dark and saves the choice. If `localStorage` throws, the choice only lasts for the visit (15.x).
@@ -49,7 +48,7 @@ flowchart LR
 
 | Component | Responsibility | Requirements |
 |---|---|---|
-| `config.py` (`Settings`) | Load env vars: `DATA_DIR` (default `/data`), `USAGE_RETENTION_DAYS` (default 365, 0 turns usage recording off), `DECO_HOST`, `DECO_USERNAME`, `DECO_PASSWORD`, `POLL_INTERVAL_SECONDS` (default 5), `NODE_REFRESH_SECONDS` (default 60, 0 disables), `BIND_HOST` (default `0.0.0.0`), `PORT` (default 8088). Fail fast on missing values. | 2.5, 4.1, 4.4, 5.5 |
+| `config.py` (`Settings`) | Load env vars: `DATA_DIR` (default `/data`), `USAGE_ENABLED` (default true), `DECO_HOST`, `DECO_USERNAME`, `DECO_PASSWORD`, `POLL_INTERVAL_SECONDS` (default 5), `NODE_REFRESH_SECONDS` (default 60, 0 disables), `BIND_HOST` (default `0.0.0.0`), `PORT` (default 8088). Fail fast on missing values. | 2.5, 4.1, 4.4, 5.5 |
 | `deco_client.py` (`DecoClient`) | `login()`, `list_clients() -> list[Device]`. Re-login and retry once on session expiry. Raises `DecoError` with a category (`unreachable`, `auth_failed`, `bad_response`). | 2.1-2.4 |
 | `ranking.py` | `top_devices(devices, n=10, *, score=None) -> list[Device]`. Sort by the score descending, then MAC ascending. The score defaults to current Bandwidth. `app.py` passes the 60-second average Bandwidth, or the current Bandwidth when a Device has no Samples. | 1.1-1.5 |
 | `stats.py` (`StatsStore`) | `record(devices, now)`, `stats_for(mac, now) -> RateStats`. Keeps Samples for the last 60 seconds per MAC, prunes old Samples and idle devices, computes min, max and time-weighted average, excluding gaps longer than twice the poll interval. | 8.1-8.6, 8.9 |
@@ -57,9 +56,9 @@ flowchart LR
 | `app.py` | Routes: `GET /api/top-devices` (devices with Rate_Stats), `GET /health`, `GET /compact` (the compact page), static files at `/`. Errors map to 502/503 JSON with category only. | 1.x, 2.4, 5.6, 8.7, 8.8 |
 | `deco_client.py` additions | `list_nodes() -> list[Node]` (unit nickname and MAC), `list_node_clients(node_mac) -> set[str]` (MACs attached to that unit). `list_clients()` also parses Connection and skips Devices reported not online. All reads share one helper that re-authenticates once on session expiry. | 2.3, 11.3, 12.1, 12.2, 12.4 |
 | `poller.py` additions | A node refresher that runs every `NODE_REFRESH_SECONDS` (default 60, 0 disables), builds a MAC to nickname map, and keeps the last map on failure. It runs in the same sequential loop, so it never overlaps a poll. | 12.2-12.5 |
-| `usage.py` (`UsageTracker`, `UsageStore`) | `UsageTracker.record(devices, mono_now, wall_now)` estimates bytes per Device and keeps pending counts in memory. `UsageStore` wraps SQLite: `flush(pending, names)` adds the counts with an upsert, `prune(older_than)` deletes old rows, `devices(range)` and `series(range, mac)` read rows and add the pending counts. Reads and writes run in a worker thread. | 16.x, 17.x |
-| `app.py` additions | `GET /api/usage/devices`, `GET /api/usage/series`. A background task flushes every 60 seconds, prunes once a day, and flushes once more on shutdown. | 16.5, 16.7, 17.x |
-| `static/` | Full page: `index.html`, `app.js` (an ES module using `fetch`), `style.css`, `theme.js` (loaded in the head), `usage.js` (the Usage section: range, device choice, SVG chart, table). Compact page: `compact.html`, `compact.js`, `compact.css` (old-style JavaScript with `XMLHttpRequest`). Shared: `format.js` (rate, connection, card summary and data-size formatting, old-style JavaScript). Fetches the API on the reported interval, formats rates, shows errors and last-update time. The full page also shows Rate_Stats, Network_Totals, Connection and Deco_Unit. | 3.1-3.5, 8.10, 10.x, 11.4, 12.6 |
+| `usage.py` (`UsageTracker`, `UsageStore`) | `UsageTracker.record(devices, mono_now, wall_now)` estimates bytes per Device, and for the whole network, per minute, and keeps pending counts in memory. `UsageStore` wraps SQLite: `flush()` adds the counts with an upsert and deletes rows older than 26 hours, and `series(mac, now)` and `devices(now)` read the last 24 hours and add the pending counts. Reads and writes run in a worker thread under one lock. | 16.x, 17.x |
+| `app.py` additions | `GET /api/usage/devices`, `GET /api/usage/series`. A background task flushes every 60 seconds and once more on shutdown. | 16.5, 17.x |
+| `static/` | Full page: `index.html`, `app.js` (an ES module using `fetch`), `style.css`, `theme.js` (loaded in the head), `usage.js` (the Usage section: device choice, SVG area chart, table). Compact page: `compact.html`, `compact.js`, `compact.css` (old-style JavaScript with `XMLHttpRequest`). Shared: `format.js` (rate, connection, card summary and data-size formatting, old-style JavaScript). Fetches the API on the reported interval, formats rates, shows errors and last-update time. The full page also shows Rate_Stats, Network_Totals, Connection and Deco_Unit. | 3.1-3.5, 8.10, 10.x, 11.4, 12.6 |
 | `logging_setup.py` | Log filter that redacts secret values. | 4.2 |
 | `mock_deco/` | Small server that mimics the Deco endpoints with randomized rates. | 6.5, 7.1 |
 | `.devcontainer/` | `devcontainer.json`, `postCreateCommand` for dependency install, forwarded port. | 6.x |
@@ -147,37 +146,36 @@ class Snapshot:
 ### Usage schema and responses
 
 ```sql
-CREATE TABLE usage (
-  hour INTEGER NOT NULL,            -- Unix seconds, floored to the hour (UTC)
+CREATE TABLE usage_minute (
+  minute INTEGER NOT NULL,          -- Unix seconds, floored to the minute (UTC)
   mac TEXT NOT NULL,                -- device MAC, or '*' for the whole network
   up_bytes INTEGER NOT NULL, down_bytes INTEGER NOT NULL,
-  seconds REAL NOT NULL,            -- time counted in this hour (gaps left out)
+  seconds REAL NOT NULL,            -- time counted in this minute (gaps left out)
   up_min INTEGER NOT NULL, up_max INTEGER NOT NULL,          -- bytes per second
   down_min INTEGER NOT NULL, down_max INTEGER NOT NULL,
   total_min INTEGER NOT NULL, total_max INTEGER NOT NULL,
-  PRIMARY KEY (hour, mac)) WITHOUT ROWID;
+  PRIMARY KEY (minute, mac)) WITHOUT ROWID;
 CREATE TABLE devices (mac TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL);
--- usage_minute has the same columns as usage, with `minute` (Unix seconds, floored to the minute) in place of `hour`.
 ```
 
-The flush merges counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up_bytes = up_bytes + excluded.up_bytes, seconds = seconds + excluded.seconds, up_max = MAX(up_max, excluded.up_max), up_min = MIN(up_min, excluded.up_min), ...`, and the database uses WAL mode with `synchronous=NORMAL`. The whole network has its own row with `mac = '*'`. Its rates are the sum over all Devices at each poll, because the largest total of the network in an hour is not the sum of each Device's own largest rate. Its bytes are the sum of the Devices' bytes, so that it matches the table. A Sample counts towards an hour's minimum and maximum only when its interval was counted (so not the first Sample after a gap). The average of an hour is bytes divided by seconds counted, which matches the time-weighted averages of the 60-second stats. Bytes for an interval go to the hour of the poll that ends it, so an interval that crosses an hour boundary is off by at most one polling interval.
+An earlier version of the app kept hourly rows in a table called `usage`. The new code does not read or write that table. It is left in place and can be dropped by hand.
 
-`GET /api/usage/devices?range=7d`:
+The flush merges counts with `INSERT ... ON CONFLICT(minute, mac) DO UPDATE SET up_bytes = up_bytes + excluded.up_bytes, seconds = seconds + excluded.seconds, up_max = MAX(up_max, excluded.up_max), up_min = MIN(up_min, excluded.up_min), ...`, deletes rows with `minute` older than 26 hours in the same transaction, and the database uses WAL mode with `synchronous=NORMAL`. The whole network has its own row with `mac = '*'`. Its rates are the sum over all Devices at each poll, because the largest total of the network in a minute is not the sum of each Device's own largest rate. Its bytes are the sum of the Devices' bytes, so that it matches the table. A Sample counts towards a minute's minimum and maximum only when its interval was counted (so not the first Sample after a gap). The average of a minute is bytes divided by seconds counted, which matches the time-weighted averages of the 60-second stats. Bytes for an interval go to the minute of the poll that ends it.
+
+`GET /api/usage/devices`:
 ```json
-{"range": "7d", "estimate": true, "history_available": true,
+{"estimate": true, "history_available": true,
  "network": {"up_bytes": 120000000, "down_bytes": 5400000000},
  "devices": [{"name": "TV", "mac": "AA-BB-CC-DD-EE-01", "up_bytes": 1000000, "down_bytes": 2100000000}]}
 ```
-`GET /api/usage/series?range=24h&resolution=minute` gives 1,440 points with a `minute` key (same fields as below) in place of `hour`. `resolution` defaults to `hour`, and `minute` works only with `range=24h`.
-
-`GET /api/usage/series?range=7d&mac=AA-BB-CC-DD-EE-01` (leave out `mac` for the network):
+`GET /api/usage/series?mac=AA-BB-CC-DD-EE-01` (leave out `mac` for the network) returns 1,440 points, oldest first:
 ```json
-{"range": "7d", "estimate": true, "history_available": true, "mac": "AA-BB-CC-DD-EE-01",
- "points": [{"hour": "2026-12-31T10:00:00Z", "up_bytes": 900000, "down_bytes": 52000000, "seconds": 3540,
-             "avg": {"up_bps": 254, "down_bps": 14690, "total_bps": 14944},
+{"estimate": true, "history_available": true, "mac": "AA-BB-CC-DD-EE-01",
+ "points": [{"minute": "2026-12-31T10:14:00Z", "up_bytes": 9000, "down_bytes": 520000, "seconds": 55,
+             "avg": {"up_bps": 163, "down_bps": 9454, "total_bps": 9617},
              "min": {"up_bps": 0, "down_bps": 0, "total_bps": 0},
-             "max": {"up_bps": 40000, "down_bps": 610000, "total_bps": 640000}},
-            {"hour": "2026-12-31T11:00:00Z", "up_bytes": 0, "down_bytes": 0, "seconds": 0, "avg": null, "min": null, "max": null}]}
+             "max": {"up_bps": 400, "down_bps": 61000, "total_bps": 61400}},
+            {"minute": "2026-12-31T10:15:00Z", "up_bytes": 0, "down_bytes": 0, "seconds": 0, "avg": null, "min": null, "max": null}]}
 ```
 
 ## Error Handling
@@ -284,45 +282,25 @@ For any `connection_type` and `wire_type` values, the parsed Connection is one o
 
 
 ### Property 14: Usage adds up
-
-For any sequence of polls, the total of all Usage_Buckets (upload plus download) equals the sum over consecutive poll pairs of rate times interval, leaving out intervals longer than twice the polling interval.
-
+For any sequence of polls, the total of all Usage_Buckets of a Device (upload plus download) equals the sum over consecutive poll pairs of rate times interval, leaving out intervals longer than twice the polling interval.
 **Validates: Requirements 16.1, 16.2, 16.3**
 
 ### Property 15: Flushing does not change the results
-
 For any sequence of polls and any points at which the counts are flushed to the database, the usage results read afterwards (bytes, seconds, minimum, maximum and average) are the same as without flushing, and no Usage is counted twice.
-
 **Validates: Requirements 16.5, 17.5**
 
 ### Property 16: Series covers the range
+For any data, the series has exactly 1,440 points, one for each minute in order, with no rates for minutes with nothing counted, and the sum of its bytes equals the total Usage of that Device in the last 24 hours.
+**Validates: Requirements 17.1, 17.2, 17.3, 17.4**
 
-For any range and any data, the series has exactly N points, one for each hour, in order, with zero for hours without Usage, and the sum of its points equals the total Usage of that Device in the range.
-
-**Validates: Requirements 17.2, 17.3, 17.4**
-
-### Property 17: Retention removes only old rows
-
-For any rows and retention period, pruning deletes exactly the rows older than the period and keeps all others.
-
+### Property 17: Old rows are deleted and only old rows
+For any rows, a flush deletes exactly the Usage_Buckets older than 26 hours and keeps all others.
 **Validates: Requirements 16.7**
 
-### Property 18: Hourly rates are consistent
-For any sequence of polls and any hour with counted Samples, for upload, download and total, the minimum is at most the average and the average is at most the maximum, the minimum and maximum equal the lowest and highest counted Sample rate of that hour, and the average equals the hour's bytes divided by its seconds counted.
+### Property 18: Rates are consistent
+For any sequence of polls and any minute with counted Samples, for upload, download and total, the minimum is at most the average and the average is at most the maximum, the minimum and maximum equal the lowest and highest counted Sample rate of that minute, and the average equals the minute's bytes divided by its seconds counted.
 **Validates: Requirements 16.11, 17.2**
 
 ### Property 19: The network row is the whole network
-For any sequence of polls with several Devices, the network row's maximum total rate in an hour equals the highest sum of all Devices' rates at one poll in that hour, and is at most the sum of the Devices' own maximum total rates.
+For any sequence of polls with several Devices, the network row's maximum total rate in a minute equals the highest sum of all Devices' rates at one poll in that minute, and is at most the sum of the Devices' own maximum total rates.
 **Validates: Requirements 16.12**
-
-### Property 20: Minutes add up to the hour
-For any sequence of polls, for every hour and every Device, the sum of its Minute_Buckets' bytes and seconds equals the hourly bucket's, and the lowest and highest rates of the hourly bucket are the lowest and highest over its minutes.
-**Validates: Requirements 20.1**
-
-### Property 21: Minute series covers the range
-For any data, the per-minute series has exactly 1,440 points, one for each minute in order, with no rates for minutes with nothing counted, and flushing at any point gives the same results as not flushing.
-**Validates: Requirements 20.2, 20.5, 20.7**
-
-### Property 22: Minute rows are kept for 26 hours
-For any rows, a flush deletes exactly the Minute_Buckets older than 26 hours and keeps the rest.
-**Validates: Requirements 20.3**
