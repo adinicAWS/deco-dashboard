@@ -238,7 +238,7 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 **User Story:** As a home network owner, I want to pick a device and a time range and see its usage hour by hour, so that I can tell when a device used its data.
 #### Acceptance Criteria
 1. THE Full_Page SHALL show a Usage section with a choice of range: 24 hours, 7 days or 30 days.
-2. THE Full_Page SHALL let the user choose the whole network or one Device, with the Devices ordered by Usage in the chosen range.
+2. THE Full_Page SHALL let the user choose the whole network or one Device, with the whole network first and the Devices after it in alphabetical order of name, ignoring case.
 3. THE Full_Page SHALL draw a chart with one bar for every hour in the range and a choice of two views: "Data used", with download and upload bytes stacked in different colours, and "Speed", with the average download and upload rates stacked and a marker at the highest total rate of that hour.
 4. THE Full_Page SHALL show, when the user hovers over or taps a bar, the hour, the download and upload bytes, and the average, minimum and maximum rates for download, upload and total.
 5. THE Full_Page SHALL show times in the time zone of the browser, data amounts in human-readable units (for example MB and GB), and rates in the same units as the rest of the page.

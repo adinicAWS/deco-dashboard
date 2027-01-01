@@ -99,9 +99,26 @@ function drawTable() {
   }));
 }
 
+// Alphabetical, ignoring case, with runs of digits compared as numbers ("Cam 2" before "Cam 10").
+// Devices with the same name are ordered by MAC, so the order never changes between refreshes.
+// Written out here, and not via localeCompare's numeric option, so it behaves the same everywhere.
+const chunks = (name) => name.toLocaleLowerCase().match(/\d+|\D+/g) ?? [];
+function byName(a, b) {
+  const x = chunks(a.name);
+  const y = chunks(b.name);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if (x[i] === undefined) return -1;
+    if (y[i] === undefined) return 1;
+    const numeric = /^\d/.test(x[i]) && /^\d/.test(y[i]);
+    const diff = numeric ? Number(x[i]) - Number(y[i]) : x[i].localeCompare(y[i]);
+    if (diff) return diff;
+  }
+  return a.mac < b.mac ? -1 : a.mac > b.mac ? 1 : 0;
+}
+
 function drawDeviceChoice() {
   const items = state.devices?.devices ?? [];
-  const options = [["", "Whole network"], ...items.map((d) => [d.mac, d.name])];
+  const options = [["", "Whole network"], ...[...items].sort(byName).map((d) => [d.mac, d.name])];
   if (state.mac && !items.some((d) => d.mac === state.mac)) options.push([state.mac, state.mac]);
   deviceSelect.replaceChildren(...options.map(([value, text]) => {
     const o = document.createElement("option");

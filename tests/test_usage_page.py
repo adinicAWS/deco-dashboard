@@ -115,3 +115,31 @@ def test_messages_for_off_unavailable_and_empty():
 def test_compact_page_is_unchanged_by_usage():
     for f in ("compact.html", "compact.js", "compact.css"):
         assert "usage" not in (STATIC / f).read_text().lower(), f
+
+
+def test_device_choice_is_the_whole_network_then_names_in_alphabetical_order():
+    devices = dict(DEVICES, devices=[
+        {"name": "tv", "mac": "AA-BB-CC-DD-EE-03", "up_bytes": 1, "down_bytes": 900},   # biggest user, but sorted by name
+        {"name": "Laptop", "mac": "AA-BB-CC-DD-EE-04", "up_bytes": 1, "down_bytes": 50},
+        {"name": "phone", "mac": "AA-BB-CC-DD-EE-05", "up_bytes": 1, "down_bytes": 10},
+        {"name": "Cam 10", "mac": "AA-BB-CC-DD-EE-06", "up_bytes": 1, "down_bytes": 5},
+        {"name": "Cam 2", "mac": "AA-BB-CC-DD-EE-07", "up_bytes": 1, "down_bytes": 4},
+    ])
+    ctx = page(devices=devices)
+    options = json.loads(ctx.eval("JSON.stringify(els['usage-device'].children.map(function (o) { return o.textContent; }))"))
+    assert options == ["Whole network", "Cam 2", "Cam 10", "Laptop", "phone", "tv"]
+    assert ctx.eval("els['usage-device'].children[0].value") == ""
+    # The table below the chart still ranks by usage.
+    table = json.loads(ctx.eval("JSON.stringify(els['usage-rows'].children.map(function (r) { return r.children[0].textContent; }))"))
+    assert table[0] == "tv"
+
+
+def test_selected_device_stays_in_the_choice_when_it_leaves_the_list():
+    ctx = page()
+    ctx.eval("els['usage-rows'].handlers.click({ target: els['usage-rows'].children[1].children[0] })")
+    ctx.set("DEVICES", json.dumps(dict(DEVICES, devices=DEVICES["devices"][:1])))  # the chosen device is gone
+    drain(ctx)
+    ctx.eval("timers.shift().f()")
+    drain(ctx)
+    options = json.loads(ctx.eval("JSON.stringify(els['usage-device'].children.map(function (o) { return o.value; }))"))
+    assert options[0] == "" and "AA-BB-CC-DD-EE-02" in options and ctx.eval("els['usage-device'].value") == "AA-BB-CC-DD-EE-02"
