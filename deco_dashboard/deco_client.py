@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import padding as rsa_padding
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicNumbers
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from .models import Device, normalize_mac
+from .models import Device, Node, normalize_mac
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ UNREACHABLE = "unreachable"
 AUTH_FAILED = "auth_failed"
 BAD_RESPONSE = "bad_response"
 
+SESSION_EXPIRED_REASON = "SessionExpired"  # DecoError.reason when the session ended twice in a row
 ERROR_SESSION_EXPIRED = -5002  # also returned for a rejected password at login
 
 # The firmware reports speeds in kilobits per second (checked against a real Deco:
@@ -83,6 +84,20 @@ def aes_decrypt(key: bytes, iv: bytes, ciphertext: bytes) -> bytes:
     unpadder = sym_padding.PKCS7(128).unpadder()
     padded = dec.update(ciphertext) + dec.finalize()
     return unpadder.update(padded) + unpadder.finalize()
+
+
+def parse_connection(wire_type: Any, connection_type: Any) -> str | None:
+    """Map the Deco's wire_type and connection_type to wired, wifi_2_4, wifi_5 or None."""
+    wire = str(wire_type or "").lower()
+    conn = str(connection_type or "").lower()
+    if wire == "wired" or conn == "wired":
+        return "wired"
+    return {"band2_4": "wifi_2_4", "band5": "wifi_5"}.get(conn)
+
+
+def parse_client_list(raw: list[dict[str, Any]]) -> list[Device]:
+    """Parse client entries, leaving out any the Deco reports as not online."""
+    return [DecoClient._parse_device(c) for c in raw if c.get("online") is not False]
 
 
 def decode_name(raw: str) -> str:
@@ -157,32 +172,57 @@ class DecoClient:
         log.info("Logged in to Deco")
 
     async def list_clients(self) -> list[Device]:
+        data = await self._read("/admin/client", "client_list", {"device_mac": "default"})
+        try:
+            return parse_client_list(data["result"]["client_list"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise DecoError(BAD_RESPONSE) from None
+
+    async def list_nodes(self) -> list[Node]:
+        """The Deco units in the mesh (nickname and MAC as reported)."""
+        data = await self._read("/admin/device", "device_list", {"device_mac": "default"})
+        try:
+            return [
+                Node(name=decode_name(d["nickname"]) if d.get("nickname") else str(d["mac"]), mac=str(d["mac"]))
+                for d in data["result"]["device_list"]
+            ]
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise DecoError(BAD_RESPONSE) from None
+
+    async def list_node_clients(self, node_mac: str) -> set[str]:
+        """MAC addresses of the online clients attached to one Deco unit."""
+        data = await self._read("/admin/client", "client_list", {"device_mac": node_mac})
+        try:
+            return {normalize_mac(str(c["mac"])) for c in data["result"]["client_list"] if c.get("online") is not False}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise DecoError(BAD_RESPONSE) from None
+
+    # -- internals --
+    async def _read(self, path: str, form: str, params: dict[str, Any]) -> dict[str, Any]:
+        """One authenticated read. Logs in first if needed, and once more if the session expired."""
         if self._stok is None:
             await self.login()
         try:
-            return await self._fetch_clients()
+            return await self._read_once(path, form, params)
         except _SessionExpired:
             log.info("Deco session expired, logging in again")
         await self.login()
         try:
-            return await self._fetch_clients()
+            return await self._read_once(path, form, params)
         except _SessionExpired:
-            raise DecoError(AUTH_FAILED) from None
+            # Another login (for example the Deco app) ended the session again at once.
+            # The password was accepted, so callers must not treat this as a bad password.
+            raise DecoError(AUTH_FAILED, SESSION_EXPIRED_REASON) from None
 
-    # -- internals --
-
-    async def _fetch_clients(self) -> list[Device]:
-        payload = {"operation": "read", "params": {"device_mac": "default"}}
-        body = await self._post("/admin/client", "client_list", self._encode(payload), authenticated=True)
+    async def _read_once(self, path: str, form: str, params: dict[str, Any]) -> dict[str, Any]:
+        payload = {"operation": "read", "params": params}
+        body = await self._post(path, form, self._encode(payload), authenticated=True)
         data = self._decrypt(body)
         if data.get("error_code") == ERROR_SESSION_EXPIRED:
             raise _SessionExpired
         if data.get("error_code") not in (0, None):
             raise DecoError(BAD_RESPONSE)
-        try:
-            return [self._parse_device(c) for c in data["result"]["client_list"]]
-        except (KeyError, TypeError, ValueError, AttributeError):
-            raise DecoError(BAD_RESPONSE) from None
+        return data
 
     @staticmethod
     def _parse_device(c: dict[str, Any]) -> Device:
@@ -197,6 +237,7 @@ class DecoClient:
             mac=mac,
             up_bps=int(up * SPEED_UNIT_TO_BYTES_PER_SEC),
             down_bps=int(down * SPEED_UNIT_TO_BYTES_PER_SEC),
+            connection=parse_connection(c.get("wire_type"), c.get("connection_type")),
         )
 
     @staticmethod

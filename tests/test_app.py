@@ -185,3 +185,58 @@ async def test_ranked_by_60s_average_not_latest_sample():
     assert [d["name"] for d in devices] == ["d2", "d1"]
     assert devices[0]["down_bps"] == 0
     assert devices[0]["stats"]["bandwidth_bps"]["avg"] == 4500
+
+
+# ---- totals, connection, unit, pages (Req 10, 11, 12) ----
+from deco_dashboard.app import compute_totals  # noqa: E402
+
+
+async def test_totals_cover_all_devices_and_devices_carry_connection_and_unit():
+    devs = [
+        Device(f"d{i}", f"AA-BB-CC-DD-EE-{i:02X}", up_bps=i, down_bps=i * 10, connection="wifi_5")
+        for i in range(15)
+    ]
+    poller, http = api(FakeClient(devs))
+    poller.node_map = {devs[14].mac: "Kitchen"}
+    await poller.poll_once()
+    body = (await http.get("/api/top-devices")).json()
+    assert body["totals"] == {
+        "device_count": 15,
+        "up_bps": sum(range(15)),
+        "down_bps": sum(range(15)) * 10,
+        "bandwidth_bps": sum(range(15)) * 11,
+    }
+    assert len(body["devices"]) == 10
+    top = body["devices"][0]
+    assert top["name"] == "d14" and top["connection"] == "wifi_5" and top["node"] == "Kitchen"
+    assert body["devices"][1]["node"] is None
+
+
+# Feature: deco-dashboard, Property 11: Network totals equal the sums
+@settings(max_examples=100)
+@given(st.lists(st.builds(Device, name=st.text(max_size=5), mac=st.text(min_size=1, max_size=5),
+                          up_bps=st.integers(0, 10**9), down_bps=st.integers(0, 10**9)), max_size=40))
+def test_totals_equal_sums(devs):
+    t = compute_totals(devs)
+    assert t["device_count"] == len(devs)
+    assert t["up_bps"] == sum(d.up_bps for d in devs)
+    assert t["down_bps"] == sum(d.down_bps for d in devs)
+    assert t["bandwidth_bps"] == t["up_bps"] + t["down_bps"]
+
+
+async def test_pages_are_served_at_root_and_compact():
+    _, http = api(FakeClient([]))
+    full = await http.get("/")
+    compact = await http.get("/compact")
+    assert full.status_code == 200 and 'type="module"' in full.text and "/app.js" in full.text
+    assert compact.status_code == 200 and "/compact.js" in compact.text
+    for path in ("/app.js", "/style.css", "/format.js", "/compact.js", "/compact.css"):
+        assert (await http.get(path)).status_code == 200, path
+
+
+async def test_compact_page_has_only_the_five_columns():
+    _, http = api(FakeClient([]))
+    html = (await http.get("/compact")).text
+    for word in ("MAC", "Connection", "Deco unit", "Min 60s", "Max 60s", "totals", "Network"):
+        assert word not in html, word
+    assert html.count("<th") == 6  # thead tag is counted as well: 5 columns

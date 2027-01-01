@@ -16,23 +16,28 @@ time-weighted average over the last 60 seconds. The backend polls the Deco every
 - **Certificate checks are off for the Deco connection.** Deco units use self-signed
   certificates, so the client does not verify them. Use it on a network you trust.
 - **Failed logins count.** The Deco allows a limited number of login attempts. The dashboard
-  makes one attempt and stops if the password is wrong.
+  makes one attempt and stops if the password is wrong. The Deco unit lookup adds about four extra
+  reads a minute with the default settings. If the Deco app and the dashboard keep ending each
+  other's owner session, set `NODE_REFRESH_SECONDS=0`.
 - Credentials are read from the environment only, are redacted from logs, and are never
   returned by the API. `.env` is excluded from git and from the Docker image.
 
-## Embedding in another page
+## Pages
 
-The page can be shown in an `<iframe>` on another dashboard:
+- **`/`** is the page for normal browsers. It shows every device in the top 10 with its MAC address,
+  connection (wired, Wi-Fi 2.4 GHz or Wi-Fi 5 GHz), Deco unit, current rates, and the 60-second
+  average, minimum and maximum. A line at the top shows the network totals and how many devices
+  are online. It needs a current browser.
+- **`/compact`** is a small page for embedding in another dashboard, such as a 460x285 px iframe on
+  a Raspberry Pi kiosk. It shows five columns (rank, device, down, up, 60-second average) and works
+  in old browsers.
 
 ```html
-<iframe src="http://<pi-address>:8088/" width="460" height="285" frameborder="0"></iframe>
+<iframe src="http://<pi-address>:8088/compact" width="460" height="285" frameborder="0"></iframe>
 ```
 
-When the frame is 600 px wide or less, the page switches to a compact layout with five
-columns (rank, device, down, up, 60-second average) so that 10 rows fit in about 285 px.
-The full table, with MAC addresses and the minimum and maximum, shows in wider frames and
-when you open the page directly. The app sends no `X-Frame-Options` header. If you put a
-reverse proxy in front of it, do not add one that blocks framing.
+The app sends no `X-Frame-Options` header. If you put a reverse proxy in front of it, do not add one
+that blocks framing.
 
 ## Configuration
 
@@ -45,6 +50,7 @@ Settings come from environment variables. Copy `.env.example` to `.env` and fill
 | `DECO_USERNAME` | none | Use `admin` |
 | `DECO_PASSWORD` | none | The Deco owner's (TP-Link ID) password. Manager accounts do not work. |
 | `POLL_INTERVAL_SECONDS` | `5` | How often the Deco is polled |
+| `NODE_REFRESH_SECONDS` | `60` | How often to look up which Deco unit each device uses. `0` turns it off. |
 | `BIND_HOST` | `0.0.0.0` | Listen address |
 | `PORT` | `8088` | Listen port |
 
@@ -115,10 +121,11 @@ attempt and prints the busiest devices.
 
 ## API
 
-- `GET /api/top-devices`: up to 10 devices with rates and 60-second stats. If a poll fails
+- `GET /api/top-devices`: up to 10 devices with rates, 60-second stats, connection and Deco unit, plus `totals` (device count and summed rates across all devices). If a poll fails
   but earlier data exists, the response still contains that data, with an `error` category
   and the time of the last good update. With no data, it returns 502 or 503 and
   `{"error": "<category>"}` (`unreachable`, `auth_failed`, `bad_response`, or `starting`).
+- `GET /compact`: the compact page. `GET /`: the full page.
 - `GET /health`: `{"status": "ok"}` while the service is running.
 
 Rates are in bytes per second in the API and shown as bit rates (kbit/s, Mbit/s, Gbit/s) on the page.

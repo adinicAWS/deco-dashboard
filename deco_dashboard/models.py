@@ -25,10 +25,21 @@ class Device:
     mac: str  # normalized upper-case, dash-separated
     up_bps: int  # bytes per second
     down_bps: int
+    connection: str | None = None  # "wired", "wifi_2_4", "wifi_5", or None
+    node: str | None = None  # Deco unit nickname; filled in when the API response is built
 
     @property
     def bandwidth_bps(self) -> int:
         return self.up_bps + self.down_bps
+
+
+@dataclass(frozen=True)
+class Node:
+    """One Deco unit. `mac` is kept exactly as the Deco reports it, because the
+    Deco expects that form when asked for the unit's clients."""
+
+    name: str
+    mac: str
 
 
 @dataclass

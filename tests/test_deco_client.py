@@ -129,3 +129,90 @@ async def test_speed_units_converted_to_bytes_per_second():
     (d,) = await client.list_clients()
     assert (d.up_bps, d.down_bps) == (1000, 10000)
     assert d.name == "AA-BB-CC-DD-EE-01"  # falls back to MAC when unnamed
+
+
+# ---- connection, offline filter, Deco units (Req 11, 12) ----
+import base64  # noqa: E402
+
+from hypothesis import given, settings, strategies as st  # noqa: E402
+
+from deco_dashboard.deco_client import (  # noqa: E402
+    SESSION_EXPIRED_REASON,
+    _SessionExpired,
+    parse_client_list,
+    parse_connection,
+)
+
+
+def raw_client(mac="aa:bb:cc:dd:ee:01", online=True, **extra):
+    return {
+        "mac": mac,
+        "name": base64.b64encode(b"x").decode(),
+        "up_speed": 1,
+        "down_speed": 2,
+        "online": online,
+        **extra,
+    }
+
+
+async def test_connection_parsed_from_client_list():
+    client, _ = make()
+    devices = await client.list_clients()
+    assert {d.connection for d in devices} == {"wifi_5", "wifi_2_4", "wired"}
+
+
+async def test_units_partition_the_clients():
+    client, _ = make()
+    everyone = {d.mac for d in await client.list_clients()}
+    nodes = await client.list_nodes()
+    assert {n.name for n in nodes} == {"Living Room", "Kitchen", "Bedroom"}
+    seen: set[str] = set()
+    for n in nodes:
+        macs = await client.list_node_clients(n.mac)
+        assert macs and not (macs & seen)
+        seen |= macs
+    assert seen == everyone
+
+
+async def test_unit_read_logs_in_again_once_after_expiry():
+    client, mock = make()
+    nodes = await client.list_nodes()
+    mock.expire_sessions()
+    assert await client.list_node_clients(nodes[0].mac)
+
+
+async def test_session_ending_twice_is_auth_failed_with_reason():
+    client, _ = make()
+    await client.list_clients()
+
+    async def expired(*args, **kwargs):
+        raise _SessionExpired
+
+    client._read_once = expired
+    with pytest.raises(DecoError) as ei:
+        await client.list_nodes()
+    assert ei.value.category == AUTH_FAILED and ei.value.reason == SESSION_EXPIRED_REASON
+
+
+# Feature: deco-dashboard, Property 12: Offline Devices are excluded
+@settings(max_examples=100)
+@given(st.lists(st.tuples(st.integers(0, 2**32), st.booleans()), max_size=30, unique_by=lambda t: t[0]))
+def test_offline_clients_are_excluded(entries):
+    raw = [raw_client(mac=f"aa:bb:cc:{n >> 8 & 255:02x}:{n & 255:02x}:01", online=online) for n, online in entries]
+    parsed = parse_client_list(raw)
+    assert len(parsed) == sum(1 for _, online in entries if online)
+
+
+# Feature: deco-dashboard, Property 13: Connection mapping is total
+@settings(max_examples=200)
+@given(st.one_of(st.none(), st.text(), st.integers()), st.one_of(st.none(), st.text(), st.integers()))
+def test_connection_mapping_is_total(wire, conn):
+    assert parse_connection(wire, conn) in ("wired", "wifi_2_4", "wifi_5", None)
+
+
+def test_connection_mapping_examples():
+    assert parse_connection("wireless", "band5") == "wifi_5"
+    assert parse_connection("wireless", "band2_4") == "wifi_2_4"
+    assert parse_connection("wired", "wired") == "wired"
+    assert parse_connection("wired", None) == "wired"
+    assert parse_connection(None, None) is None

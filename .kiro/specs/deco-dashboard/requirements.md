@@ -19,6 +19,11 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 - **Sample**: One Device's upload rate, download rate, and Bandwidth as read in a single successful poll, with the time of that poll.
 - **Stats_Window**: The most recent 60 seconds of Samples for a Device.
 - **Rate_Stats**: The minimum, maximum, and time-weighted average of a Device's upload rate, download rate, and Bandwidth over the Stats_Window.
+- **Deco_Unit**: One physical Deco in the Deco_Mesh (the main unit or a satellite), identified by its nickname.
+- **Connection**: How a Device is attached to the Deco_Mesh: wired, Wi-Fi 2.4 GHz, or Wi-Fi 5 GHz.
+- **Network_Totals**: The number of Devices reported online and the sum of their upload rates, download rates, and Bandwidth.
+- **Compact_Page**: The Frontend page at `/compact`, for small frames such as a 460x285 px iframe in another dashboard. It runs in old browsers.
+- **Full_Page**: The Frontend page at `/`, for normal browser windows. It can use the features of current browsers.
 - **Devcontainer**: The development container defined under `.devcontainer/` for this project.
 - **Pi**: The Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l, Docker installed) that hosts the Dashboard.
 - **Container_Image**: The Docker image built from the project Dockerfile, targeting `linux/arm/v7`.
@@ -131,3 +136,35 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 3. IF the Deco_Mesh rejects the credentials, THEN THE Backend SHALL stop authenticating automatically, SHALL keep reporting the `auth_failed` category, and SHALL NOT retry until the Backend restarts.
 4. WHEN a poll fails, THE Backend SHALL keep the last successful Device data and the Samples in the Stats_Window, and SHALL report the failure category and the time of the last successful poll.
 5. THE Backend SHALL exclude data from a failed poll from Rate_Stats.
+
+### Requirement 10: Separate pages for browsers and the embedded dashboard
+**User Story:** As a home network owner, I want a small page for my embedded Pi dashboard and a richer page for my browser, so that the Pi's old browser does not limit what the browser page can do.
+#### Acceptance Criteria
+1. THE Backend SHALL serve the Full_Page at `/`.
+2. THE Backend SHALL serve the Compact_Page at `/compact`.
+3. THE Compact_Page SHALL show, for each Device in Top_Devices, the rank, name, download rate, upload rate, and 60-second average Bandwidth, and SHALL show the time of the last update.
+4. THE Compact_Page SHALL show 10 Devices in a 460x285 px frame without scrolling.
+5. THE Compact_Page SHALL use only JavaScript and CSS features available in the older browser on the Pi kiosk.
+6. IF the Backend returns an error or cannot be reached, THEN THE Compact_Page SHALL show an error message that says which of the two happened, and SHALL keep the last successfully loaded list visible.
+7. THE Compact_Page SHALL NOT show the MAC address, Network_Totals, Connection, Deco_Unit, or the minimum and maximum rates.
+8. THE Full_Page SHALL show everything in Requirements 1 and 3, the 60-second Rate_Stats (Requirement 8), the Network_Totals (Requirement 11), and the Connection and Deco_Unit (Requirement 12).
+9. THE Full_Page MAY use the features of current browsers and SHALL NOT need a build step.
+10. THE Compact_Page and the Full_Page SHALL use the same API response, so that using either causes no additional requests to the Deco_Mesh.
+
+### Requirement 11: Network totals
+**User Story:** As a home network owner, I want to see the total traffic and the number of devices online, so that I can judge the load on my network at a glance.
+#### Acceptance Criteria
+1. THE Backend SHALL include in the API response the number of Devices reported online by the Deco_Mesh, and the sums of their upload rates, download rates, and Bandwidth.
+2. THE Backend SHALL calculate the Network_Totals from all reported Devices, not only the Top_Devices.
+3. THE Backend SHALL exclude a Device from the Network_Totals and from Top_Devices if the Deco_Mesh reports it as not online.
+4. THE Full_Page SHALL show the Network_Totals.
+
+### Requirement 12: Connection details
+**User Story:** As a home network owner, I want to see how each device is connected and to which Deco unit, so that I can tell weak Wi-Fi spots from busy devices.
+#### Acceptance Criteria
+1. THE Backend SHALL include the Connection for each Device in Top_Devices, or no value when the Deco_Mesh does not report it.
+2. THE Backend SHALL determine the Deco_Unit of each Device by reading the client list of each Deco_Unit from the Deco_Mesh, and SHALL include the Deco_Unit nickname for each Device in Top_Devices, or no value when it is unknown.
+3. THE Backend SHALL refresh the Device-to-Deco_Unit mapping at an interval set in Config, with a default of 60 seconds, and SHALL skip the refresh when the interval is set to 0.
+4. THE Backend SHALL reuse the existing Deco_Mesh session for these reads and SHALL authenticate again at most once per read if the session has expired.
+5. IF a refresh of the mapping fails, THEN THE Backend SHALL keep the last known mapping and SHALL NOT change the error state of the polling of Device rates, except that a rejection of the credentials SHALL stop polling as in Requirement 9.3.
+6. THE Full_Page SHALL show the Connection and Deco_Unit for each Device, with a dash where a value is missing.

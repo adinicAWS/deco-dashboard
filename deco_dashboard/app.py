@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import load_settings
@@ -31,13 +31,22 @@ def _metric(m: MetricStats) -> dict[str, Any]:
     return {"min": m.min, "max": m.max, "avg": m.avg}
 
 
-def serialize_device(d: Device, stats: RateStats | None) -> dict[str, Any]:
+def compute_totals(devices: list[Device]) -> dict[str, int]:
+    """Device count and summed rates over all devices (Req 11.1, 11.2)."""
+    up = sum(d.up_bps for d in devices)
+    down = sum(d.down_bps for d in devices)
+    return {"device_count": len(devices), "up_bps": up, "down_bps": down, "bandwidth_bps": up + down}
+
+
+def serialize_device(d: Device, stats: RateStats | None, node: str | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {
         "name": d.name,
         "mac": d.mac,
         "up_bps": d.up_bps,
         "down_bps": d.down_bps,
         "bandwidth_bps": d.bandwidth_bps,
+        "connection": d.connection,
+        "node": node,
         "stats": None,
     }
     if stats is not None:
@@ -59,7 +68,7 @@ def create_app(poller: Poller | None = None, *, start_poller: bool = True) -> Fa
         password = settings.deco_password.get_secret_value()
         setup_logging([user, password])
         owned_client = DecoClient(settings.deco_host, user, password)
-        poller = Poller(owned_client, settings.poll_interval_seconds)
+        poller = Poller(owned_client, settings.poll_interval_seconds, node_refresh=settings.node_refresh_seconds)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -100,11 +109,19 @@ def create_app(poller: Poller | None = None, *, start_poller: bool = True) -> Fa
             "updated_at": snap.updated_at.isoformat().replace("+00:00", "Z"),
             "poll_interval_seconds": poller.interval,
             "stats_window_seconds": int(WINDOW_SECONDS),
-            "devices": [serialize_device(d, stats[d.mac]) for d in top_devices(snap.devices, score=score)],
+            "totals": compute_totals(snap.devices),
+            "devices": [
+                serialize_device(d, stats[d.mac], poller.node_map.get(d.mac))
+                for d in top_devices(snap.devices, score=score)
+            ],
         }
         if snap.error:
             body["error"] = snap.error
         return JSONResponse(body)
+
+    @app.get("/compact", include_in_schema=False)
+    async def compact_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "compact.html")
 
     if STATIC_DIR.is_dir():
         app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

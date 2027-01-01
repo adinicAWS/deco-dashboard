@@ -20,6 +20,9 @@ from fastapi import FastAPI, Request, Response
 
 from deco_dashboard.deco_client import ERROR_SESSION_EXPIRED, aes_decrypt, aes_encrypt, rsa_block_size
 
+NODES = [("Living Room", "master"), ("Kitchen", "slave"), ("Bedroom", "slave")]
+NODE_MACS = [f"AA-BB-CC-11-00-{i:02X}" for i in range(len(NODES))]
+CONNECTIONS = [("wireless", "band5"), ("wireless", "band2_4"), ("wired", "wired")]
 DEVICE_NAMES = [
     "Laptop", "Phone", "Smart TV", "Games Console", "Tablet", "Desktop PC",
     "Thermostat", "Camera", "Speaker", "Printer", "NAS", "Watch", "E-reader",
@@ -73,15 +76,31 @@ class MockDeco:
     def _reply(key: bytes, iv: bytes, body: dict) -> dict:
         return {"data": base64.b64encode(aes_encrypt(key, iv, json.dumps(body).encode())).decode()}
 
-    def client_list(self) -> list[dict]:
+    def node_list(self) -> list[dict]:
+        return [
+            {
+                "mac": mac, "role": role, "device_model": "X20", "group_status": "connected",
+                "nickname": base64.b64encode(name.encode()).decode(),
+            }
+            for (name, role), mac in zip(NODES, NODE_MACS)
+        ]
+
+    def client_list(self, node_mac: str | None = None) -> list[dict]:
         out = []
-        for mac, name, typical in self.devices:
+        for index, (mac, name, typical) in enumerate(self.devices):
+            node_index = index % len(NODES)
+            if node_mac not in (None, "default") and node_mac.upper().replace(":", "-") != NODE_MACS[node_index]:
+                continue
+            wire_type, connection_type = CONNECTIONS[index % len(CONNECTIONS)]
             down = int(typical * self.rng.uniform(0.2, 1.8))
             up = int(down * self.rng.uniform(0.02, 0.3))
             out.append({
                 "mac": mac.replace("-", ":").lower(),
                 "name": base64.b64encode(name.encode()).decode(),
                 "online": True,
+                "wire_type": wire_type,
+                "connection_type": connection_type,
+                "access_host": "1",
                 "up_speed": up,
                 "down_speed": down,
             })
@@ -124,10 +143,21 @@ def create_app(username: str | None = None, password: str | None = None, seed: i
         if mock.sessions.get(stok) is None or request.cookies.get("sysauth") != mock.sessions[stok]:
             return _json({"error_code": ERROR_SESSION_EXPIRED})
         try:
+            payload, key, iv = mock._parse_signed(await request.body())
+        except Exception:
+            return Response(status_code=403)
+        node_mac = (payload.get("params") or {}).get("device_mac")
+        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"client_list": mock.client_list() if node_mac in (None, "default") else mock.client_list(node_mac)}}))
+
+    @app.post("/cgi-bin/luci/;stok={stok}/admin/device")
+    async def devices(stok: str, request: Request, form: str) -> Response:
+        if mock.sessions.get(stok) is None or request.cookies.get("sysauth") != mock.sessions[stok]:
+            return _json({"error_code": ERROR_SESSION_EXPIRED})
+        try:
             _, key, iv = mock._parse_signed(await request.body())
         except Exception:
             return Response(status_code=403)
-        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"client_list": mock.client_list()}}))
+        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"device_list": mock.node_list()}}))
 
     return app
 

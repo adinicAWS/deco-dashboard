@@ -18,3 +18,9 @@ function formatRate(bytesPerSec) {
   }
   return Math.round(bits) + " bit/s";
 }
+
+// Label for the Connection value from the API. Old-style JavaScript, shared by both pages.
+function formatConnection(connection) {
+  var labels = { wired: "Wired", wifi_2_4: "Wi-Fi 2.4 GHz", wifi_5: "Wi-Fi 5 GHz" };
+  return Object.prototype.hasOwnProperty.call(labels, connection) ? labels[connection] : "\u2013";
+}

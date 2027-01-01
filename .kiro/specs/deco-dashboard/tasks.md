@@ -84,6 +84,41 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
 - [x] 9. Final checkpoint
   - Ensure all tests pass in the devcontainer, run the app against the mock server, ask the user if questions arise.
 
+- [x] 10. Split the frontend into two pages
+  - [x] 10.1 Move the current page to the compact page (`compact.html`, `compact.js`, `compact.css`, unconditional compact styles, old-style JavaScript), add the `GET /compact` route, and point `format.js` users at the shared file
+    - _Requirements: 10.2, 10.3, 10.4, 10.5, 10.6, 10.7, 10.10_
+  - [x] 10.2 Write a new full page at `/` (`index.html`, `app.js`, `style.css`) with modern JavaScript and CSS and all current columns (MAC, total, min, max included)
+    - _Requirements: 10.1, 10.8, 10.9, 10.10_
+  - [x]* 10.3 Write example tests that run both page scripts against a stub page with real API output, and test the `/compact` and `/` routes
+    - _Requirements: 10.1, 10.2, 10.3, 10.6_
+- [x] 11. Implement network totals
+  - [x] 11.1 In `DecoClient.list_clients`, skip clients reported not online; in `app.py`, add `totals` (count and sums over all devices) to the response
+    - _Requirements: 11.1, 11.2, 11.3_
+  - [x]* 11.2 Write property tests for totals and offline exclusion
+    - **Property 11: Network totals equal the sums**
+    - **Property 12: Offline Devices are excluded**
+    - **Validates: Requirements 11.1, 11.2, 11.3**
+  - [x] 11.3 Add the totals line to the full page
+    - _Requirements: 11.4_
+- [x] 12. Implement connection details
+  - [x] 12.1 Add `connection` and `node` to `Device`, add a `Node` model, and parse the Connection in `DecoClient._parse_device`
+    - _Requirements: 12.1_
+  - [x]* 12.2 Write property test for the connection mapping
+    - **Property 13: Connection mapping is total**
+    - **Validates: Requirements 12.1**
+  - [x] 12.3 Extend `mock_deco` with the unit list (`/admin/device`, `device_list`) and per-unit client lists
+    - _Requirements: 12.2_
+  - [x] 12.4 Add `list_nodes` and `list_node_clients` to `DecoClient` on a shared read helper with one re-login on session expiry, and add `NODE_REFRESH_SECONDS` to `Settings` (default 60, 0 disables)
+    - _Requirements: 12.2, 12.3, 12.4_
+  - [x] 12.5 Add the node refresher to `Poller` (runs on its interval in the same sequential loop, keeps the last map on failure, never changes the poll error state) and add `connection` and `node` to the API devices
+    - _Requirements: 12.2, 12.3, 12.5_
+  - [x] 12.6 Add Connection and Deco_Unit columns to the full page, with a dash for missing values, and add `formatConnection` to `format.js` with tests
+    - _Requirements: 12.6_
+  - [x] 12.7 Write example tests for unit-list parsing, the mapping refresh interval and disable setting, failure handling that keeps the old map, and one re-login per read
+    - _Requirements: 12.3, 12.4, 12.5_
+- [ ] 13. Checkpoint
+  - Run all tests, run the app against the mock Deco and check both pages, update the README, ask the user if questions arise.
+
 ## Task Dependency Graph
 
 ```json
@@ -99,7 +134,11 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   { "id": 7, "tasks": ["6.2"] },
   { "id": 8, "tasks": ["6.3", "6.4", "6.5", "7.1", "8.1"] },
   { "id": 9, "tasks": ["7.2", "8.2", "8.3"] },
-  { "id": 10, "tasks": ["9"] }
+  { "id": 10, "tasks": ["9", "10.1", "11.1", "12.1", "12.3"] },
+  { "id": 11, "tasks": ["10.2", "11.2", "12.2", "12.4"] },
+  { "id": 12, "tasks": ["12.5"] },
+  { "id": 13, "tasks": ["10.3", "11.3", "12.6", "12.7"] },
+  { "id": 14, "tasks": ["13"] }
 ]
 }
 ```

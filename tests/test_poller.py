@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from deco_dashboard.deco_client import AUTH_FAILED, UNREACHABLE, DecoError
 from deco_dashboard.models import Device
 from deco_dashboard.poller import Poller
@@ -93,7 +95,111 @@ async def test_sleeps_to_next_boundary_and_skips_missed_cycles():
         clock.t += s
 
     client = SlowClient()
-    p = Poller(client, 5, clock=clock, sleep=sleep)
+    p = Poller(client, 5, clock=clock, sleep=sleep, node_refresh=0)
     await asyncio.wait_for(p.run(), 1)
     assert client.calls == 3
     assert sleeps == [3.0, 3.0]  # 5-2, then the 12s poll skips to the 15s boundary
+
+
+# ---- Deco unit lookup (Req 12) ----
+from deco_dashboard.deco_client import SESSION_EXPIRED_REASON  # noqa: E402
+from deco_dashboard.models import Node  # noqa: E402
+
+
+class Stop(Exception):
+    pass
+
+
+class UnitClient:
+    """Fake client: the same devices every poll, a fixed unit list, scripted unit errors."""
+
+    def __init__(self, poll_error=None, unit_errors=()):
+        self.poll_error = poll_error
+        self.unit_errors = list(unit_errors)  # one entry per list_nodes call: None or an exception
+        self.list_nodes_calls = 0
+
+    async def list_clients(self):
+        if self.poll_error:
+            raise self.poll_error
+        return [dev()]
+
+    async def list_nodes(self):
+        self.list_nodes_calls += 1
+        err = self.unit_errors.pop(0) if self.unit_errors else None
+        if err:
+            raise err
+        return [Node("Kitchen", "11-22"), Node("Bedroom", "11-23")]
+
+    async def list_node_clients(self, mac):
+        return {"AA-BB-CC-DD-EE-01"} if mac == "11-22" else set()
+
+
+async def run_polls(poller, clock, polls):
+    """Run the loop for `polls` polls, advancing the fake clock by each sleep."""
+    slept = 0
+
+    async def sleep(s):
+        nonlocal slept
+        slept += 1
+        clock.t += s
+        if slept >= polls:
+            raise Stop
+
+    poller._sleep = sleep
+    with pytest.raises(Stop):
+        await poller.run()
+
+
+async def test_unit_map_built_on_first_poll():
+    clock = Clock()
+    p = Poller(UnitClient(), 5, clock=clock)
+    await run_polls(p, clock, 1)
+    assert p.node_map == {"AA-BB-CC-DD-EE-01": "Kitchen"}
+
+
+async def test_unit_lookup_runs_on_its_interval_not_every_poll():
+    clock = Clock()
+    client = UnitClient()
+    p = Poller(client, 5, clock=clock, node_refresh=60)
+    await run_polls(p, clock, 13)  # polls at t = 0, 5, ..., 60
+    assert client.list_nodes_calls == 2
+
+
+async def test_unit_lookup_can_be_turned_off():
+    clock = Clock()
+    client = UnitClient()
+    p = Poller(client, 5, clock=clock, node_refresh=0)
+    await run_polls(p, clock, 5)
+    assert client.list_nodes_calls == 0 and p.node_map == {}
+
+
+async def test_failed_lookup_keeps_old_map_and_poll_state():
+    clock = Clock()
+    client = UnitClient(unit_errors=[None, DecoError(UNREACHABLE, "ReadTimeout")])
+    p = Poller(client, 5, clock=clock, node_refresh=60)
+    await run_polls(p, clock, 13)
+    assert client.list_nodes_calls == 2
+    assert p.node_map == {"AA-BB-CC-DD-EE-01": "Kitchen"}
+    assert p.snapshot.error is None and not p.halted
+
+
+async def test_rejected_password_during_lookup_stops_polling():
+    clock = Clock()
+    p = Poller(UnitClient(unit_errors=[DecoError(AUTH_FAILED)]), 5, clock=clock)
+    await asyncio.wait_for(p.run(), 1)
+    assert p.halted and p.snapshot.error == AUTH_FAILED
+
+
+async def test_lookup_is_skipped_when_the_poll_fails():
+    clock = Clock()
+    client = UnitClient(poll_error=DecoError(UNREACHABLE))
+    p = Poller(client, 5, clock=clock)
+    await run_polls(p, clock, 3)
+    assert client.list_nodes_calls == 0
+
+
+async def test_session_that_ends_twice_does_not_stop_polling():
+    clock = Clock()
+    p = Poller(UnitClient(poll_error=DecoError(AUTH_FAILED, SESSION_EXPIRED_REASON)), 5, clock=clock)
+    await run_polls(p, clock, 3)
+    assert not p.halted and p.snapshot.error == AUTH_FAILED

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deco Dashboard (compact)</title>
+  <link rel="stylesheet" href="/compact.css">
+</head>
+<body>
+  <header><span id="updated">Waiting for data</span></header>
+  <div id="error" role="alert" hidden></div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th><th>Device</th>
+        <th class="num">Down</th><th class="num">Up</th><th class="num">Avg 60s (ranked)</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script src="/format.js"></script>
+  <script src="/compact.js"></script>
+</body>
+</html>

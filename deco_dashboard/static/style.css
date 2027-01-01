@@ -1,23 +1,27 @@
-body { font-family: system-ui, sans-serif; margin: 1.5rem; background: #111; color: #eee; }
-header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
-h1 { font-size: 1.3rem; margin: 0 0 1rem; }
-#updated { color: #9aa; font-size: 0.9rem; }
-#error { background: #5a1f1f; border: 1px solid #a33; padding: 0.6rem 0.8rem; margin-bottom: 1rem; border-radius: 4px; }
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #333; white-space: nowrap; }
-th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
-td.mac { font-family: ui-monospace, monospace; color: #9aa; }
-
-/* Compact layout for small frames, such as a 460x285 iframe in another page.
-   Shows: rank, device, down, up, 60-second average. Ten rows fit in about 250px. */
-@media (max-width: 600px) {
-  body { margin: 2px 4px; font-size: 12px; }
-  h1, .c-mac, .c-total, .c-min, .c-max { display: none; }
-  header { gap: 0.5rem; }
-  #updated { font-size: 11px; line-height: 14px; }
-  #error { font-size: 11px; padding: 2px 6px; margin-bottom: 2px; }
-  table { table-layout: fixed; }
-  th, td { padding: 2px 4px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; }
-  th:nth-child(1), td:nth-child(1) { width: 18px; }
-  th.num, td.num { width: 22%; }
+:root {
+  color-scheme: dark light;
+  --bg: light-dark(#f6f7f9, #111418);
+  --fg: light-dark(#1b1f24, #e8eaed);
+  --muted: light-dark(#5b6570, #98a2ad);
+  --line: light-dark(#dde1e6, #2a2f36);
+  --row: light-dark(#ffffff, #171b20);
+  --err-bg: light-dark(#fde8e8, #4a1a1a);
+  --err-line: light-dark(#e08a8a, #a33);
 }
+* { box-sizing: border-box; }
+body { margin: 0; padding: clamp(0.75rem, 2vw, 1.75rem); background: var(--bg); color: var(--fg);
+       font: 15px/1.4 system-ui, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+h1 { font-size: 1.35rem; margin: 0; }
+#updated, #totals { color: var(--muted); margin: 0.25rem 0 0.75rem; }
+#totals { color: var(--fg); font-variant-numeric: tabular-nums; }
+#error { background: var(--err-bg); border: 1px solid var(--err-line); border-radius: 6px;
+         padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--row); }
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: 0.5rem 0.75rem; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+thead th { position: sticky; top: 0; background: var(--row); color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.mac { font-family: ui-monospace, monospace; color: var(--muted); }
+td.dim { color: var(--muted); }

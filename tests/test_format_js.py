@@ -33,3 +33,21 @@ def test_format_rate(bytes_per_sec, expected):
 @pytest.mark.parametrize("bad", ["-1", "NaN", "Infinity", "null", "'x'"])
 def test_format_rate_invalid(bad):
     assert fmt(bad) == "\u2013"
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("'wired'", "Wired"),
+        ("'wifi_2_4'", "Wi-Fi 2.4 GHz"),
+        ("'wifi_5'", "Wi-Fi 5 GHz"),
+        ("null", "\u2013"),
+        ("undefined", "\u2013"),
+        ("'toString'", "\u2013"),
+        ("'other'", "\u2013"),
+    ],
+)
+def test_format_connection(value, expected):
+    ctx = quickjs.Context()
+    ctx.eval(SRC)
+    assert ctx.eval(f"formatConnection({value})") == expected

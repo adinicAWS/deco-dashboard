@@ -13,6 +13,11 @@ Key decisions:
 - **Sequential poll loop.** Each poll finishes before the next starts, and missed poll times are skipped, so slow Deco responses never pile up requests (9.1).
 - **Stop on rejected credentials.** After `auth_failed` the poller stops logging in until restart, because each failed login uses one of the Deco's allowed attempts (9.3).
 - **Pure ranking function.** Ranking has no I/O and is the main target for property-based tests.
+- **Two separate pages, one API.** `/compact` is a small page in old-style JavaScript, for the embedded Pi dashboard. `/` is the page for browsers and can use modern JavaScript and CSS. They read the same API response, and the small `format.js` rate formatter is shared and written in old-style JavaScript so that both can load it. Neither page needs a build step (10.x).
+- **The compact page is frozen.** It shows five columns and gets none of the new features. Its script avoids anything the Pi kiosk browser lacked (`fetch`, `replaceChildren`, `async`/`await`), so new work on the full page cannot break the Pi (10.5).
+- **Deco_Unit lookup is slow and separate.** The client list does not say which Deco_Unit a Device uses (`access_host` is `"1"` for every client). Checked against a three-unit mesh: asking for each unit's client list (`device_mac` set to that unit's MAC) splits the full list exactly, with no overlap. That costs one unit-list call plus one call per unit, so it runs every 60 seconds and not on every poll, and its result is cached (12.2, 12.3).
+- **Failures of the lookup stay separate.** A failed Deco_Unit lookup keeps the old mapping and never changes the poll error state (12.5).
+- **Session clash risk.** The Deco appears to allow one owner session at a time: a separate probe run had two session expiries while the dashboard was polling. Every extra read adds exposure, so the lookup reuses the session and re-authenticates at most once per read (12.4).
 - **Secrets only from environment.** Loaded with pydantic-settings, with credentials typed as `SecretStr`.
 - **Deployment.** Docker Compose on the Pi, using a `python:3.11-slim-bookworm` base image built for `linux/arm/v7`. The Compose file sets `restart: unless-stopped` so the container starts after a reboot, reads Config from `.env`, and publishes port 8088. That port is free on the Pi, which already uses 1883, 9000, 9001, 8080 and 8081 for other containers, and Home Assistant likely uses 8123. The port is configurable if it ever clashes. The image is built on the Pi with `docker compose build`.
 - **32-bit ARM dependencies.** PyPI has no armv7 wheels for some packages with native code (for example `cryptography` and `pydantic-core`), and compiling them on a Pi is slow and can fail. The Dockerfile adds the piwheels index (`https://www.piwheels.org/simple`) as an extra pip index to get prebuilt armv7 wheels. Task 8.1 verifies the build on the Pi and falls back to a lighter dependency (for example `pycryptodome` or plain `os.environ` parsing) if a wheel is missing.
@@ -34,13 +39,15 @@ flowchart LR
 
 | Component | Responsibility | Requirements |
 |---|---|---|
-| `config.py` (`Settings`) | Load env vars: `DECO_HOST`, `DECO_USERNAME`, `DECO_PASSWORD`, `POLL_INTERVAL_SECONDS` (default 5), `BIND_HOST` (default `0.0.0.0`), `PORT` (default 8088). Fail fast on missing values. | 2.5, 4.1, 4.4, 5.5 |
+| `config.py` (`Settings`) | Load env vars: `DECO_HOST`, `DECO_USERNAME`, `DECO_PASSWORD`, `POLL_INTERVAL_SECONDS` (default 5), `NODE_REFRESH_SECONDS` (default 60, 0 disables), `BIND_HOST` (default `0.0.0.0`), `PORT` (default 8088). Fail fast on missing values. | 2.5, 4.1, 4.4, 5.5 |
 | `deco_client.py` (`DecoClient`) | `login()`, `list_clients() -> list[Device]`. Re-login and retry once on session expiry. Raises `DecoError` with a category (`unreachable`, `auth_failed`, `bad_response`). | 2.1-2.4 |
 | `ranking.py` | `top_devices(devices, n=10, *, score=None) -> list[Device]`. Sort by the score descending, then MAC ascending. The score defaults to current Bandwidth. `app.py` passes the 60-second average Bandwidth, or the current Bandwidth when a Device has no Samples. | 1.1-1.5 |
 | `stats.py` (`StatsStore`) | `record(devices, now)`, `stats_for(mac, now) -> RateStats`. Keeps Samples for the last 60 seconds per MAC, prunes old Samples and idle devices, computes min, max and time-weighted average, excluding gaps longer than twice the poll interval. | 8.1-8.6, 8.9 |
 | `poller.py` | Sequential async loop: poll, record Samples on success, sleep until the next interval, skip missed cycles. Stores a `Snapshot` (devices, timestamp, last error, last success time). On failure it keeps the previous data and Samples. After `auth_failed` it stops polling. | 2.5, 2.6, 9.1, 9.3-9.5 |
-| `app.py` | Routes: `GET /api/top-devices` (devices with Rate_Stats), `GET /health`, static files at `/`. Errors map to 502/503 JSON with category only. | 1.x, 2.4, 5.6, 8.7, 8.8 |
-| `static/` | `index.html`, `app.js`, `style.css`. Fetches the API on the reported interval, formats rates and Rate_Stats, shows errors and last-update time. | 3.1-3.5, 8.10 |
+| `app.py` | Routes: `GET /api/top-devices` (devices with Rate_Stats), `GET /health`, `GET /compact` (the compact page), static files at `/`. Errors map to 502/503 JSON with category only. | 1.x, 2.4, 5.6, 8.7, 8.8 |
+| `deco_client.py` additions | `list_nodes() -> list[Node]` (unit nickname and MAC), `list_node_clients(node_mac) -> set[str]` (MACs attached to that unit). `list_clients()` also parses Connection and skips Devices reported not online. All reads share one helper that re-authenticates once on session expiry. | 2.3, 11.3, 12.1, 12.2, 12.4 |
+| `poller.py` additions | A node refresher that runs every `NODE_REFRESH_SECONDS` (default 60, 0 disables), builds a MAC to nickname map, and keeps the last map on failure. It runs in the same sequential loop, so it never overlaps a poll. | 12.2-12.5 |
+| `static/` | Full page: `index.html`, `app.js` (an ES module using `fetch`), `style.css`. Compact page: `compact.html`, `compact.js`, `compact.css` (old-style JavaScript with `XMLHttpRequest`). Shared: `format.js` (rate and connection formatting, old-style JavaScript). Fetches the API on the reported interval, formats rates, shows errors and last-update time. The full page also shows Rate_Stats, Network_Totals, Connection and Deco_Unit. | 3.1-3.5, 8.10, 10.x, 11.4, 12.6 |
 | `logging_setup.py` | Log filter that redacts secret values. | 4.2 |
 | `mock_deco/` | Small server that mimics the Deco endpoints with randomized rates. | 6.5, 7.1 |
 | `.devcontainer/` | `devcontainer.json`, `postCreateCommand` for dependency install, forwarded port. | 6.x |
@@ -54,9 +61,11 @@ API response for `GET /api/top-devices`:
   "updated_at": "2026-12-31T10:00:00Z",
   "poll_interval_seconds": 5,
   "stats_window_seconds": 60,
+  "totals": {"device_count": 34, "up_bps": 90000, "down_bps": 2400000, "bandwidth_bps": 2490000},
   "devices": [
     {"name": "Laptop", "mac": "AA-BB-CC-DD-EE-01",
      "up_bps": 12000, "down_bps": 880000, "bandwidth_bps": 892000,
+     "connection": "wifi_5", "node": "Kitchen",
      "stats": {
        "sample_count": 12,
        "up_bps": {"min": 0, "max": 40000, "avg": 15000},
@@ -78,10 +87,17 @@ class Device:
     mac: str          # normalized upper-case, dash-separated
     up_bps: int       # bytes per second
     down_bps: int
+    connection: str | None = None   # "wired", "wifi_2_4", "wifi_5", or None
+    node: str | None = None         # Deco_Unit nickname; set when the API response is built
 
     @property
     def bandwidth_bps(self) -> int:
         return self.up_bps + self.down_bps
+
+@dataclass(frozen=True)
+class Node:
+    name: str         # decoded nickname
+    mac: str
 
 @dataclass(frozen=True)
 class Sample:
@@ -109,6 +125,8 @@ class Snapshot:
     error: str | None   # category only
 ```
 
+**Connection mapping.** The Deco's `connection_type` is `band2_4`, `band5` or `wired`. The Backend maps them to `wifi_2_4`, `wifi_5` and `wired`. A `wire_type` of `wired` also means `wired`. Any other or missing value gives `None`.
+
 **Time-weighted average.** For Samples s1..sn in the window, each Sample s(i) (i > 1) is weighted by `t(i) - t(i-1)`. If `t(i) - t(i-1)` exceeds twice the polling interval, that interval gets weight 0 (the gap is excluded, not treated as zero). With one Sample, min, max and avg all equal that Sample. A Device with no Samples in the window has no stats.
 
 ## Error Handling
@@ -124,8 +142,8 @@ class Snapshot:
 
 ## Testing Strategy
 
-- **Property-based tests** with Hypothesis (minimum 100 examples each) for ranking, serialization, secret redaction, config validation, and rate statistics.
-- **Example-based tests** with pytest and `respx`/`httpx` mocking for `DecoClient` (login, list, re-login on expiry, error categories), poller caching (call count), poller no-overlap and stop-on-`auth_failed`, session reuse across polls, health endpoint, config defaults, rate formatting, `.gitignore` entry, and presence of the Dockerfile and Compose file.
+- **Property-based tests** with Hypothesis (minimum 100 examples each) for ranking, serialization, secret redaction, config validation, rate statistics, and network totals.
+- **Example-based tests** with pytest and `respx`/`httpx` mocking for `DecoClient` (login, list, re-login on expiry, error categories), both pages' scripts (run against a stub page with an embedded JavaScript engine, because Node is not installed in the devcontainer), the shared formatters, node-mapping refresh and failure handling, connection parsing, poller caching (call count), poller no-overlap and stop-on-`auth_failed`, session reuse across polls, health endpoint, config defaults, rate formatting, `.gitignore` entry, and presence of the Dockerfile and Compose file.
 - **Smoke checks** for the devcontainer (container builds, `pytest` passes inside it, mock server starts, port forwarded) and a manual check on the Pi.
 - Frontend rendering and refresh behavior (3.1, 3.2, 3.4, 3.5) are verified manually against the mock server, because they are UI behavior. The unit-formatting function is tested as an example-based test.
 - Deployment items (5.1, 5.3, 5.4) are verified manually on the Pi: the image builds, the container starts, and it comes back after a reboot.
@@ -185,3 +203,15 @@ For any Samples at increasing times, the average equals the sum of each Sample v
 ### Property 10: Absent devices and idle cleanup
 For any poll sequence, a Device absent from a poll gains no Sample from it, and a Device with no Sample for 60 seconds has no stored Samples.
 **Validates: Requirements 8.6, 8.9**
+
+### Property 11: Network totals equal the sums
+For any list of Devices reported online, `totals.device_count` equals their number, and the totals for upload, download and Bandwidth equal the sums over all of them, including Devices outside the Top_Devices.
+**Validates: Requirements 11.1, 11.2**
+
+### Property 12: Offline Devices are excluded
+For any Deco client list with some entries marked not online, those entries appear in neither the Network_Totals nor the Top_Devices.
+**Validates: Requirements 11.3**
+
+### Property 13: Connection mapping is total
+For any `connection_type` and `wire_type` values, the parsed Connection is one of `wired`, `wifi_2_4`, `wifi_5` or `None`.
+**Validates: Requirements 12.1**
