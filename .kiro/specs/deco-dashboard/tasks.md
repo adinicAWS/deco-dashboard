@@ -119,6 +119,14 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
 - [ ] 13. Checkpoint
   - Run all tests, run the app against the mock Deco and check both pages, update the README, ask the user if questions arise.
 
+- [x] 14. Implement the demo data indicator
+  - [x] 14.1 Make the mock Deco add `"mock": true` to its replies, set `DecoClient.demo` when it sees the field, and expose it through the poller as `"demo": true` in the API response (only when true)
+    - _Requirements: 13.1, 13.2_
+  - [x] 14.2 Show a "Demo data" label on the full page and not on the compact page
+    - _Requirements: 13.3, 13.4_
+  - [x]* 14.3 Write example tests for the flag against the mock and a real-style reply, the API field, and the label on both pages
+    - _Requirements: 13.1, 13.2, 13.3, 13.4_
+
 ## Task Dependency Graph
 
 ```json
@@ -138,7 +146,9 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   { "id": 11, "tasks": ["10.2", "11.2", "12.2", "12.4"] },
   { "id": 12, "tasks": ["12.5"] },
   { "id": 13, "tasks": ["10.3", "11.3", "12.6", "12.7"] },
-  { "id": 14, "tasks": ["13"] }
+  { "id": 14, "tasks": ["13"] },
+  { "id": 15, "tasks": ["14.1"] },
+  { "id": 16, "tasks": ["14.2", "14.3"] }
 ]
 }
 ```

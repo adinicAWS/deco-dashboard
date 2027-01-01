@@ -132,6 +132,8 @@ class DecoClient:
         self._stok: str | None = None
         self._aes_key = b""
         self._aes_iv = b""
+        # True once the server has identified itself as the mock Deco. A real Deco never does.
+        self.demo = False
 
     async def aclose(self) -> None:
         if self._owns_http:
@@ -222,6 +224,9 @@ class DecoClient:
             raise _SessionExpired
         if data.get("error_code") not in (0, None):
             raise DecoError(BAD_RESPONSE)
+        result = data.get("result")
+        if isinstance(result, dict) and result.get("mock") is True:
+            self.demo = True
         return data
 
     @staticmethod

@@ -15,6 +15,7 @@ Key decisions:
 - **Pure ranking function.** Ranking has no I/O and is the main target for property-based tests.
 - **Two separate pages, one API.** `/compact` is a small page in old-style JavaScript, for the embedded Pi dashboard. `/` is the page for browsers and can use modern JavaScript and CSS. They read the same API response, and the small `format.js` rate formatter is shared and written in old-style JavaScript so that both can load it. Neither page needs a build step (10.x).
 - **The compact page is frozen.** It shows five columns and gets none of the new features. Its script avoids anything the Pi kiosk browser lacked (`fetch`, `replaceChildren`, `async`/`await`), so new work on the full page cannot break the Pi (10.5).
+- **Demo data is detected, not configured.** The mock Deco adds `"mock": true` to the `result` of its replies. A real Deco never sends that field, so the client sets a `demo` flag when it sees it, and the API passes it on. The full page then shows a "Demo data" label (13.x).
 - **Deco_Unit lookup is slow and separate.** The client list does not say which Deco_Unit a Device uses (`access_host` is `"1"` for every client). Checked against a three-unit mesh: asking for each unit's client list (`device_mac` set to that unit's MAC) splits the full list exactly, with no overlap. That costs one unit-list call plus one call per unit, so it runs every 60 seconds and not on every poll, and its result is cached (12.2, 12.3).
 - **Failures of the lookup stay separate.** A failed Deco_Unit lookup keeps the old mapping and never changes the poll error state (12.5).
 - **Session clash risk.** The Deco appears to allow one owner session at a time: a separate probe run had two session expiries while the dashboard was polling. Every extra read adds exposure, so the lookup reuses the session and re-authenticates at most once per read (12.4).
@@ -61,6 +62,7 @@ API response for `GET /api/top-devices`:
   "updated_at": "2026-12-31T10:00:00Z",
   "poll_interval_seconds": 5,
   "stats_window_seconds": 60,
+  "demo": true,
   "totals": {"device_count": 34, "up_bps": 90000, "down_bps": 2400000, "bandwidth_bps": 2490000},
   "devices": [
     {"name": "Laptop", "mac": "AA-BB-CC-DD-EE-01",
@@ -75,6 +77,8 @@ API response for `GET /api/top-devices`:
   ]
 }
 ```
+
+`demo` appears only when the backend is talking to the mock Deco.
 
 Error response: `{"error": "unreachable" | "auth_failed" | "bad_response"}` with no other detail. If a cached snapshot exists, the endpoint still returns it with `error` and `updated_at` (the time of the last successful poll) alongside, so the page can keep showing the last list and show that it is stale (3.4, 9.4).
 

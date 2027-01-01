@@ -216,3 +216,24 @@ def test_connection_mapping_examples():
     assert parse_connection("wired", "wired") == "wired"
     assert parse_connection("wired", None) == "wired"
     assert parse_connection(None, None) is None
+
+
+async def test_mock_reply_sets_demo_and_an_untagged_reply_does_not():
+    client, mock = make()
+    assert client.demo is False
+    await client.list_clients()
+    assert client.demo is True
+
+    # A reply without the tag, as a real Deco sends it.
+    real_reply = type(mock)._reply
+
+    def untagged(key, iv, body):
+        if isinstance(body.get("result"), dict):
+            body["result"].pop("mock", None)
+        return real_reply(key, iv, body)
+
+    mock._reply = untagged
+    untagged_client = DecoClient(HOST, USERNAME, PASSWORD, http=client._http)  # same mock server
+    await untagged_client.list_clients()
+    assert untagged_client.demo is False
+    assert len(await untagged_client.list_nodes()) == 3

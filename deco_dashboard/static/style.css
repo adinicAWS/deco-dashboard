@@ -25,3 +25,7 @@ thead th { position: sticky; top: 0; background: var(--row); color: var(--muted)
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 td.mac { font-family: ui-monospace, monospace; color: var(--muted); }
 td.dim { color: var(--muted); }
+.badge { display: inline-block; margin-left: 0.5rem; padding: 0.1rem 0.6rem; border-radius: 999px; vertical-align: middle;
+         background: light-dark(#fff1c2, #4d3b00); color: light-dark(#6b4b00, #ffd666); border: 1px solid light-dark(#e0b84a, #8a6a00);
+         font-size: 0.75rem; font-weight: 600; }
+.badge[hidden] { display: none; }

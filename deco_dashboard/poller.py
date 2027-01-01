@@ -44,6 +44,11 @@ class Poller:
         self._wall_clock = wall_clock
         self._sleep = sleep
 
+    @property
+    def demo(self) -> bool:
+        """True when the client is talking to the mock Deco."""
+        return getattr(self._client, "demo", False) is True
+
     def now(self) -> float:
         """Current time on the clock used for Samples."""
         return self._clock()

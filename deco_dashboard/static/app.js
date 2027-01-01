@@ -6,6 +6,7 @@ const rows = $("rows");
 const errorBox = $("error");
 const updated = $("updated");
 const totals = $("totals");
+const demo = $("demo");
 
 const MESSAGES = {
   unreachable: "Cannot reach the Deco.",
@@ -55,6 +56,7 @@ function handle(body) {
     rows.replaceChildren(...body.devices.map(row)); // also when stale: keep the latest list
     updated.textContent = `Last update: ${new Date(body.updated_at).toLocaleTimeString()}`;
   }
+  demo.hidden = !body.demo;
   if (body.totals) {
     const t = body.totals;
     totals.textContent = `Network: \u2193 ${formatRate(t.down_bps)}  \u2191 ${formatRate(t.up_bps)}  \u00b7  ${t.device_count} devices online`;

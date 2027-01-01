@@ -115,6 +115,8 @@ def create_app(poller: Poller | None = None, *, start_poller: bool = True) -> Fa
                 for d in top_devices(snap.devices, score=score)
             ],
         }
+        if poller.demo:
+            body["demo"] = True
         if snap.error:
             body["error"] = snap.error
         return JSONResponse(body)

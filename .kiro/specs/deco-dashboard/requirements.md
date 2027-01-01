@@ -168,3 +168,11 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 4. THE Backend SHALL reuse the existing Deco_Mesh session for these reads and SHALL authenticate again at most once per read if the session has expired.
 5. IF a refresh of the mapping fails, THEN THE Backend SHALL keep the last known mapping and SHALL NOT change the error state of the polling of Device rates, except that a rejection of the credentials SHALL stop polling as in Requirement 9.3.
 6. THE Full_Page SHALL show the Connection and Deco_Unit for each Device, with a dash where a value is missing.
+
+### Requirement 13: Demo data indicator
+**User Story:** As a developer or owner running the dashboard against the mock Deco, I want the page to say the data is made up, so that I do not mistake it for my real network.
+#### Acceptance Criteria
+1. WHEN the Deco_Mesh that the Deco_Client talks to is the mock Deco_Mesh, THE Backend SHALL include `"demo": true` in the API response.
+2. WHERE the Deco_Mesh is a real Deco_Mesh, THE Backend SHALL NOT include a `demo` field.
+3. WHERE the API response says the data is demo data, THE Full_Page SHALL show a visible "Demo data" label.
+4. THE Compact_Page SHALL NOT show the label.

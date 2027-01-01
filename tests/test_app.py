@@ -240,3 +240,16 @@ async def test_compact_page_has_only_the_five_columns():
     for word in ("MAC", "Connection", "Deco unit", "Min 60s", "Max 60s", "totals", "Network"):
         assert word not in html, word
     assert html.count("<th") == 6  # thead tag is counted as well: 5 columns
+
+
+# ---- demo data flag (Req 13) ----
+async def test_demo_flag_only_present_for_the_mock():
+    for demo in (True, False):
+        client = FakeClient([dev(1, down=5)])
+        if demo:
+            client.demo = True
+        poller, http = api(client)
+        await poller.poll_once()
+        body = (await http.get("/api/top-devices")).json()
+        assert ("demo" in body) is demo
+        assert body.get("demo", True) is True

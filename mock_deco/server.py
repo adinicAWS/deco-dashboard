@@ -147,7 +147,7 @@ def create_app(username: str | None = None, password: str | None = None, seed: i
         except Exception:
             return Response(status_code=403)
         node_mac = (payload.get("params") or {}).get("device_mac")
-        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"client_list": mock.client_list() if node_mac in (None, "default") else mock.client_list(node_mac)}}))
+        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"mock": True, "client_list": mock.client_list() if node_mac in (None, "default") else mock.client_list(node_mac)}}))
 
     @app.post("/cgi-bin/luci/;stok={stok}/admin/device")
     async def devices(stok: str, request: Request, form: str) -> Response:
@@ -157,7 +157,7 @@ def create_app(username: str | None = None, password: str | None = None, seed: i
             _, key, iv = mock._parse_signed(await request.body())
         except Exception:
             return Response(status_code=403)
-        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"device_list": mock.node_list()}}))
+        return _json(mock._reply(key, iv, {"error_code": 0, "result": {"mock": True, "device_list": mock.node_list()}}))
 
     return app
 

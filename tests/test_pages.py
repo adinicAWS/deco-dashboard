@@ -26,7 +26,7 @@ El.prototype.appendChild = function (c) {
 El.prototype.append = function () { for (var i = 0; i < arguments.length; i++) this.appendChild(arguments[i]); };
 El.prototype.removeChild = function (c) { this.children.splice(this.children.indexOf(c), 1); };
 El.prototype.replaceChildren = function () { this.children = []; this.append.apply(this, arguments); };
-var els = { rows: new El("tbody"), error: new El("div"), updated: new El("span"), totals: new El("p") };
+var els = { rows: new El("tbody"), error: new El("div"), updated: new El("span"), totals: new El("p"), demo: new El("span") };
 var document = {
   getElementById: function (id) { return els[id]; },
   createElement: function (t) { return new El(t); },
@@ -115,3 +115,26 @@ def test_full_page_reports_network_failure_separately_from_display_errors(api_te
     load(ctx, "format.js", "app.js")
     drain(ctx)
     assert "Cannot reach the dashboard backend" in ctx.eval("els.error.textContent")
+
+
+def _with_demo(api_text, demo):
+    body = json.loads(api_text)
+    if demo:
+        body["demo"] = True
+    return json.dumps(body)
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_full_page_shows_demo_label_only_for_demo_data(api_text, demo):
+    ctx = quickjs.Context()
+    ctx.eval(DOM)
+    ctx.set("API_TEXT", _with_demo(api_text, demo))
+    ctx.eval(FETCH)
+    load(ctx, "format.js", "app.js")
+    drain(ctx)
+    assert ctx.eval("els.demo.hidden") is (not demo)
+
+
+def test_compact_page_has_no_demo_label():
+    assert "demo" not in (STATIC / "compact.html").read_text().lower()
+    assert "demo" not in (STATIC / "compact.js").read_text().lower()
