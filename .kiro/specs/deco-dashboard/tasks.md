@@ -137,6 +137,14 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   - [ ] 15.4 Add narrow frames (390 px and 320 px) to the local test page and check them
     - _Requirements: 14.2, 14.6, 14.7_
 
+- [ ] 16. Add the light and dark theme toggle
+  - [x] 16.1 Add `theme.js` (read, apply, cycle, save) loaded in the head of `index.html`, the theme button in the header, its wiring in `app.js`, and the `[data-theme]` rules in `style.css`
+    - _Requirements: 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7_
+  - [x]* 16.2 Write example tests for the theme cycle, saved choice, invalid or unavailable storage, and that the compact page has no theme button
+    - _Requirements: 15.1, 15.4, 15.5, 15.7_
+  - [ ] 16.3 Check both themes on the local test page
+    - _Requirements: 15.2, 15.3_
+
 ## Task Dependency Graph
 
 ```json
@@ -160,7 +168,9 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   { "id": 15, "tasks": ["14.1"] },
   { "id": 16, "tasks": ["14.2", "14.3"] },
   { "id": 17, "tasks": ["15.1", "15.2"] },
-  { "id": 18, "tasks": ["15.3", "15.4"] }
+  { "id": 18, "tasks": ["15.3", "15.4"] },
+  { "id": 19, "tasks": ["16.1"] },
+  { "id": 20, "tasks": ["16.2", "16.3"] }
 ]
 }
 ```

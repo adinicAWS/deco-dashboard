@@ -190,3 +190,14 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 7. THE Full_Page header and Network_Totals SHALL wrap onto further lines instead of overflowing in the Card_Layout.
 8. THE toggle button SHALL tell assistive technology whether its card is open.
 9. THE Full_Page SHALL use the same API response in both layouts, so that changing the layout causes no additional requests.
+
+### Requirement 15: Light and dark theme
+**User Story:** As a home network owner, I want to choose a light or dark colour theme, so that the page suits my screen and my surroundings.
+#### Acceptance Criteria
+1. THE Full_Page SHALL provide a button that cycles the colour theme through Auto, Light and Dark.
+2. WHILE the theme is Auto, THE Full_Page SHALL follow the light or dark setting of the browser or operating system, and SHALL follow it again if that setting changes.
+3. WHEN the user changes the theme, THE Full_Page SHALL apply it at once, without reloading.
+4. THE Full_Page SHALL remember the chosen theme in the browser and SHALL apply it before the first paint on later visits, so that the page does not flash the wrong colours.
+5. IF the browser does not allow the choice to be stored, THEN THE Full_Page SHALL still work and SHALL use the Auto theme on the next visit.
+6. THE theme button SHALL show the current theme and SHALL work with the keyboard.
+7. THE Compact_Page SHALL NOT offer a theme button and SHALL keep its dark colours.

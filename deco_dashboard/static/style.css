@@ -1,5 +1,5 @@
 :root {
-  color-scheme: dark light;
+  color-scheme: dark light; /* Auto: follow the system */
   --bg: light-dark(#f6f7f9, #111418);
   --fg: light-dark(#1b1f24, #e8eaed);
   --muted: light-dark(#5b6570, #98a2ad);
@@ -8,6 +8,8 @@
   --err-bg: light-dark(#fde8e8, #4a1a1a);
   --err-line: light-dark(#e08a8a, #a33);
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: clamp(0.75rem, 2vw, 1.75rem); background: var(--bg); color: var(--fg);
        font: 15px/1.4 system-ui, sans-serif; }
@@ -69,3 +71,8 @@ td.summary, td.toggle { display: none; }
                 font-size: 1rem; cursor: pointer; transition: transform 0.15s; }
   tr.open .toggle-btn { transform: rotate(180deg); }
 }
+
+.header-right { display: flex; align-items: baseline; gap: 0.75rem; }
+#theme { font: inherit; font-size: 0.85rem; color: var(--fg); background: var(--row); border: 1px solid var(--line);
+         border-radius: 6px; padding: 0.2rem 0.6rem; cursor: pointer; }
+#theme:hover { border-color: var(--muted); }

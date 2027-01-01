@@ -5,12 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>Deco Dashboard</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header>
     <h1>Top devices by bandwidth <span id="demo" class="badge" hidden>Demo data</span></h1>
-    <p id="updated">Waiting for data</p>
+    <div class="header-right">
+      <p id="updated">Waiting for data</p>
+      <button id="theme" type="button" title="Colour theme: Auto, Light or Dark"></button>
+    </div>
   </header>
   <p id="totals" hidden></p>
   <div id="error" role="alert" hidden></div>

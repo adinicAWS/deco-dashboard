@@ -17,7 +17,8 @@ DOM = """
 var timers = [];
 function setTimeout(f, ms) { timers.push({ f: f, ms: ms }); }
 var NARROW_MATCH = true;
-var window = { matchMedia: function () { return { matches: NARROW_MATCH }; } };
+var window = globalThis; // as in a browser, window properties are globals
+window.matchMedia = function () { return { matches: NARROW_MATCH }; };
 function El(tag) {
   this.tag = tag; this.children = []; this.parent = null; this.hidden = false; this.textContent = "";
   this.className = ""; this.title = ""; this.dataset = {}; this.attrs = {}; this.classes = []; this.handlers = {};
@@ -38,6 +39,7 @@ El.prototype.append = function () { for (var i = 0; i < arguments.length; i++) t
 El.prototype.removeChild = function (c) { this.children.splice(this.children.indexOf(c), 1); };
 El.prototype.replaceChildren = function () { this.children = []; this.append.apply(this, arguments); };
 El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+El.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
 El.prototype.addEventListener = function (ev, fn) { this.handlers[ev] = fn; };
 El.prototype.closest = function (tag) { var n = this; while (n) { if (n.tag === tag) return n; n = n.parent; } return null; };
 El.prototype.querySelector = function (sel) {
@@ -50,8 +52,15 @@ El.prototype.querySelector = function (sel) {
   }
   return null;
 };
-var els = { rows: new El("tbody"), error: new El("div"), updated: new El("span"), totals: new El("p"), demo: new El("span") };
+var els = { rows: new El("tbody"), error: new El("div"), updated: new El("span"), totals: new El("p"), demo: new El("span"), theme: new El("button") };
+var STORE = {}; var STORAGE_BROKEN = false;
+var localStorage = {
+  getItem: function (k) { if (STORAGE_BROKEN) throw new Error("blocked"); return k in STORE ? STORE[k] : null; },
+  setItem: function (k, v) { if (STORAGE_BROKEN) throw new Error("blocked"); STORE[k] = v; },
+  removeItem: function (k) { if (STORAGE_BROKEN) throw new Error("blocked"); delete STORE[k]; },
+};
 var document = {
+  documentElement: new El("html"),
   getElementById: function (id) { return els[id]; },
   createElement: function (t) { return new El(t); },
   createDocumentFragment: function () { var f = new El("frag"); f.frag = true; return f; },
@@ -121,7 +130,7 @@ def test_full_page_draws_all_columns_totals_connection_and_unit(api_text):
     ctx.eval(DOM)
     ctx.set("API_TEXT", api_text)
     ctx.eval(FETCH)
-    load(ctx, "format.js", "app.js")
+    load(ctx, "theme.js", "format.js", "app.js")
     drain(ctx)
     assert ctx.eval("els.rows.children.length") == 10
     first = json.loads(ctx.eval("JSON.stringify(texts(els.rows.children[0]))"))
@@ -137,7 +146,7 @@ def test_full_page_reports_network_failure_separately_from_display_errors(api_te
     ctx = quickjs.Context()
     ctx.eval(DOM)
     ctx.eval("var AbortSignal = { timeout: function () { return null; } }; function fetch() { return Promise.reject(new Error('down')); }")
-    load(ctx, "format.js", "app.js")
+    load(ctx, "theme.js", "format.js", "app.js")
     drain(ctx)
     assert "Cannot reach the dashboard backend" in ctx.eval("els.error.textContent")
 
@@ -155,7 +164,7 @@ def test_full_page_shows_demo_label_only_for_demo_data(api_text, demo):
     ctx.eval(DOM)
     ctx.set("API_TEXT", _with_demo(api_text, demo))
     ctx.eval(FETCH)
-    load(ctx, "format.js", "app.js")
+    load(ctx, "theme.js", "format.js", "app.js")
     drain(ctx)
     assert ctx.eval("els.demo.hidden") is (not demo)
 
@@ -171,7 +180,7 @@ def full_page(api_text, narrow=True):
     ctx.eval(f"NARROW_MATCH = {'true' if narrow else 'false'};")
     ctx.set("API_TEXT", api_text)
     ctx.eval(FETCH)
-    load(ctx, "format.js", "app.js")
+    load(ctx, "theme.js", "format.js", "app.js")
     drain(ctx)
     return ctx
 
@@ -218,3 +227,70 @@ def test_stylesheet_breakpoint_matches_the_script():
     js = (STATIC / "app.js").read_text()
     assert re.search(r"@media \(max-width: 700px\)", css)
     assert 'const NARROW = "(max-width: 700px)"' in js
+
+
+def theme_ctx(api_text, stored=None, broken=False):
+    ctx = quickjs.Context()
+    ctx.eval(DOM)
+    if stored:
+        ctx.eval(f"STORE['deco-theme'] = '{stored}';")
+    if broken:
+        ctx.eval("STORAGE_BROKEN = true;")
+    ctx.set("API_TEXT", api_text)
+    ctx.eval(FETCH)
+    load(ctx, "theme.js", "format.js", "app.js")
+    drain(ctx)
+    return ctx
+
+
+def attr(ctx):
+    return ctx.eval("document.documentElement.attrs['data-theme'] || 'auto'")
+
+
+def test_theme_button_cycles_auto_light_dark_and_remembers(api_text):
+    ctx = theme_ctx(api_text)
+    assert attr(ctx) == "auto" and ctx.eval("els.theme.textContent") == "Theme: Auto"
+    seen = []
+    for _ in range(3):
+        ctx.eval("els.theme.handlers.click()")
+        seen.append((attr(ctx), ctx.eval("els.theme.textContent"), ctx.eval("STORE['deco-theme'] || 'auto'")))
+    assert seen == [
+        ("light", "Theme: Light", "light"),
+        ("dark", "Theme: Dark", "dark"),
+        ("auto", "Theme: Auto", "auto"),
+    ]
+
+
+def test_saved_theme_is_applied_before_the_page_script_runs(api_text):
+    ctx = quickjs.Context()
+    ctx.eval(DOM)
+    ctx.eval("STORE['deco-theme'] = 'dark';")
+    load(ctx, "theme.js")  # only the head script, no app.js yet
+    assert attr(ctx) == "dark"
+
+
+@pytest.mark.parametrize("stored", ["purple", "", "AUTO"])
+def test_invalid_saved_theme_falls_back_to_auto(api_text, stored):
+    ctx = quickjs.Context()
+    ctx.eval(DOM)
+    ctx.eval(f"STORE['deco-theme'] = {json.dumps(stored)};")
+    load(ctx, "theme.js")
+    assert attr(ctx) == "auto"
+
+
+def test_page_works_when_storage_is_blocked(api_text):
+    ctx = theme_ctx(api_text, broken=True)
+    assert ctx.eval("els.rows.children.length") == 10
+    ctx.eval("els.theme.handlers.click()")
+    assert attr(ctx) == "light"  # still applies for this visit
+
+
+def test_stylesheet_forces_the_scheme_for_light_and_dark():
+    css = (STATIC / "style.css").read_text()
+    assert ':root[data-theme="light"] { color-scheme: light; }' in css
+    assert ':root[data-theme="dark"] { color-scheme: dark; }' in css
+
+
+def test_compact_page_has_no_theme_button():
+    for f in ("compact.html", "compact.js", "compact.css"):
+        assert "theme" not in (STATIC / f).read_text().lower(), f

@@ -8,6 +8,18 @@ const updated = $("updated");
 const totals = $("totals");
 const demo = $("demo");
 
+// Colour theme: the button cycles Auto, Light, Dark. theme.js applies the saved choice early.
+const themeButton = $("theme");
+let theme = decoTheme.read();
+const showTheme = () => { themeButton.textContent = `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`; };
+themeButton.addEventListener("click", () => {
+  theme = decoTheme.next(theme);
+  decoTheme.apply(theme);
+  decoTheme.save(theme);
+  showTheme();
+});
+showTheme();
+
 const MESSAGES = {
   unreachable: "Cannot reach the Deco.",
   auth_failed: "The Deco rejected the login. Check the credentials and restart the dashboard.",
