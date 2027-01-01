@@ -116,7 +116,7 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
     - _Requirements: 12.6_
   - [x] 12.7 Write example tests for unit-list parsing, the mapping refresh interval and disable setting, failure handling that keeps the old map, and one re-login per read
     - _Requirements: 12.3, 12.4, 12.5_
-- [ ] 13. Checkpoint
+- [x] 13. Checkpoint
   - Run all tests, run the app against the mock Deco and check both pages, update the README, ask the user if questions arise.
 
 - [x] 14. Implement the demo data indicator
