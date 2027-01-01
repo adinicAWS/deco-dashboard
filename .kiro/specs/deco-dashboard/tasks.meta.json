@@ -1,0 +1,36 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Create `.devcontainer/devcontainer.json` on a Debian bookworm-based Python 3.11 image, with git, forwarded port 8088, `postCreateCommand` to install dependencies, and `--env-file` support for `.env`": [
+      {
+        "executionId": "a5dd23e8-e230-475e-8ca7-de3ce7cb0d87",
+        "chatSessionId": "sess_b72c0c2e-46af-4596-8934-d28c45a1d8c2",
+        "timestamp": 1798744183914
+      },
+      {
+        "executionId": "a5dd23e8-e230-475e-8ca7-de3ce7cb0d87",
+        "chatSessionId": "sess_b72c0c2e-46af-4596-8934-d28c45a1d8c2",
+        "timestamp": 1798744212737
+      }
+    ],
+    "1.2 Create `pyproject.toml` (Python 3.11, FastAPI, uvicorn, httpx, pydantic-settings, cryptography; dev: pytest, pytest-asyncio, hypothesis, respx), package layout, `.gitignore` (includes `.env`), and `.env.example`": [
+      {
+        "executionId": "a5dd23e8-e230-475e-8ca7-de3ce7cb0d87",
+        "chatSessionId": "sess_b72c0c2e-46af-4596-8934-d28c45a1d8c2",
+        "timestamp": 1798744186600
+      },
+      {
+        "executionId": "a5dd23e8-e230-475e-8ca7-de3ce7cb0d87",
+        "chatSessionId": "sess_b72c0c2e-46af-4596-8934-d28c45a1d8c2",
+        "timestamp": 1798744213698
+      }
+    ],
+    "1. Set up devcontainer and project skeleton": [
+      {
+        "executionId": "a5dd23e8-e230-475e-8ca7-de3ce7cb0d87",
+        "chatSessionId": "sess_b72c0c2e-46af-4596-8934-d28c45a1d8c2",
+        "timestamp": 1798744213872
+      }
+    ]
+  }
+}

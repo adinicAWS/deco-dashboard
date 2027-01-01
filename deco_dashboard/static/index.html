@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deco Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Top devices by bandwidth</h1>
+    <span id="updated">Waiting for data</span>
+  </header>
+  <div id="error" role="alert" hidden></div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th><th>Device</th><th>MAC</th>
+        <th class="num">Down</th><th class="num">Up</th><th class="num">Total</th>
+        <th class="num">Avg 60s (ranked)</th><th class="num">Min 60s</th><th class="num">Max 60s</th>
+      </tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script src="format.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

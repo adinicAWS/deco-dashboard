@@ -1,0 +1,12 @@
+services:
+  deco-dashboard:
+    container_name: deco-dashboard
+    build: .
+    platform: linux/arm/v7
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Inside the container the server must listen on all interfaces.
+      BIND_HOST: 0.0.0.0
+    ports:
+      - "${PORT:-8088}:${PORT:-8088}"

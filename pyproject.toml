@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deco-dashboard"
+version = "0.1.0"
+description = "Dashboard showing the top 10 bandwidth-using devices on a TP-Link Deco mesh"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "pydantic-settings",
+    "cryptography",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "hypothesis",
+    "respx",
+    "quickjs",
+]
+
+[tool.setuptools.packages.find]
+include = ["deco_dashboard*", "mock_deco*"]
+
+[tool.setuptools.package-data]
+deco_dashboard = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

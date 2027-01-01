@@ -1,0 +1,133 @@
+# Requirements Document
+
+## Introduction
+
+Deco Dashboard is a standalone web site that runs as a Docker container on a Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l). Its backend service connects to a TP-Link Deco mesh network, reads the connected client devices, and shows the top 10 devices ranked by their average bandwidth over the last 60 seconds. The project also provides a devcontainer so that development, tests, and tooling run in an isolated container with minimal approval prompts.
+
+## Glossary
+
+- **Dashboard**: The complete application, made up of the Backend and the Frontend.
+- **Backend**: The Python service that talks to the Deco_Mesh and exposes an HTTP API.
+- **Frontend**: The static web page, served by the Backend, that displays the Top_Devices list.
+- **Deco_Mesh**: The user's TP-Link Deco mesh network, reached through the main Deco unit on the local network.
+- **Deco_Client**: The component of the Backend that authenticates to and queries the Deco_Mesh.
+- **Device**: A client connected to the Deco_Mesh, with a name, MAC address, and upload and download rates.
+- **Bandwidth**: The sum of a Device's current upload rate and download rate, in bytes per second.
+- **Top_Devices**: The list of up to 10 Devices with the highest Ranking_Value, in descending order.
+- **Ranking_Value**: A Device's average Bandwidth over its Stats_Window. If the Device has no Samples in its Stats_Window, its current Bandwidth.
+- **Config**: Settings supplied through environment variables or an environment file, including the Deco_Mesh address and credentials.
+- **Sample**: One Device's upload rate, download rate, and Bandwidth as read in a single successful poll, with the time of that poll.
+- **Stats_Window**: The most recent 60 seconds of Samples for a Device.
+- **Rate_Stats**: The minimum, maximum, and time-weighted average of a Device's upload rate, download rate, and Bandwidth over the Stats_Window.
+- **Devcontainer**: The development container defined under `.devcontainer/` for this project.
+- **Pi**: The Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l, Docker installed) that hosts the Dashboard.
+- **Container_Image**: The Docker image built from the project Dockerfile, targeting `linux/arm/v7`.
+
+## Requirements
+
+### Requirement 1: Top 10 devices by bandwidth
+
+**User Story:** As a home network owner, I want to see the 10 devices using the most bandwidth, so that I can find what is loading my network.
+
+#### Acceptance Criteria
+
+1. WHEN the Backend receives a request for Top_Devices, THE Backend SHALL return at most 10 Devices.
+2. THE Backend SHALL order the Top_Devices by Ranking_Value in descending order.
+3. THE Backend SHALL include the name, MAC address, upload rate, download rate, and Bandwidth for each Device in Top_Devices.
+4. IF the Deco_Mesh reports fewer than 10 Devices, THEN THE Backend SHALL return all reported Devices.
+5. IF two Devices have equal Ranking_Value, THEN THE Backend SHALL order them by MAC address in ascending order.
+
+### Requirement 2: Deco mesh data retrieval
+
+**User Story:** As a home network owner, I want the Backend to read data from my Deco mesh, so that the figures reflect my real network.
+
+#### Acceptance Criteria
+
+1. WHEN the Backend starts, THE Deco_Client SHALL authenticate to the Deco_Mesh using the address and credentials in Config.
+2. WHEN the Backend needs Device data, THE Deco_Client SHALL retrieve the client list with current upload and download rates from the Deco_Mesh.
+3. IF the Deco_Mesh session expires, THEN THE Deco_Client SHALL authenticate again and retry the request once.
+4. IF the Deco_Mesh is unreachable or rejects the credentials, THEN THE Backend SHALL return an error response that identifies the failure category without including credentials.
+5. THE Backend SHALL poll the Deco_Mesh at an interval set in Config, with a default of 5 seconds.
+6. THE Backend SHALL serve cached Device data to requests between polls, so that request volume does not increase load on the Deco_Mesh.
+
+### Requirement 3: Live web page
+
+**User Story:** As a home network owner, I want a web page that updates on its own, so that I can leave it open on a screen.
+
+#### Acceptance Criteria
+
+1. WHEN a user opens the Dashboard root URL, THE Frontend SHALL display the Top_Devices list.
+2. WHILE the Frontend page is open, THE Frontend SHALL refresh the Top_Devices list at the polling interval reported by the Backend.
+3. THE Frontend SHALL display rates in human-readable units (for example KB/s or Mbit/s).
+4. IF the Backend returns an error or cannot be reached, THEN THE Frontend SHALL show an error message and keep the last successfully loaded list visible.
+5. THE Frontend SHALL show the time of the last successful update.
+
+### Requirement 4: Credential safety
+
+**User Story:** As a home network owner, I want to keep my Deco credentials safe, so that they are not exposed on my network.
+
+#### Acceptance Criteria
+
+1. THE Backend SHALL read the Deco_Mesh address and credentials only from Config.
+2. THE Backend SHALL exclude credentials from logs, API responses, and error messages.
+3. THE Dashboard repository SHALL exclude the environment file that holds credentials from version control.
+4. IF a required Config value is missing at startup, THEN THE Backend SHALL exit with a message naming the missing setting.
+
+### Requirement 5: Raspberry Pi deploymen
+
+**User Story:** As a home network owner, I want to run the Dashboard on my Raspberry Pi, so that it is always available on my network.
+
+#### Acceptance Criteria
+
+1. THE Dashboard SHALL run on the Pi as a Docker container built from a Container_Image for `linux/arm/v7`.
+2. THE Dashboard SHALL provide a Dockerfile and a Compose file that start the Dashboard with Config supplied from an environment file.
+3. THE Dashboard SHALL be installable and startable on the Pi with a documented command sequence.
+4. WHEN the Pi restarts, THE Dashboard SHALL start automatically.
+5. THE Backend SHALL listen on a port and bind address set in Config.
+6. THE Backend SHALL provide a health endpoint that returns a success status while the service is running.
+
+### Requirement 6: Devcontainer
+
+**User Story:** As a developer, I want a devcontainer, so that Kiro can build, run, and test the project in a container without repeated approval prompts.
+
+#### Acceptance Criteria
+
+1. THE Devcontainer SHALL be defined in `.devcontainer/devcontainer.json` using a Debian-based image.
+2. THE Devcontainer SHALL include Python, pip, git, and the dependencies needed to run the Backend and its tests.
+3. WHEN the Devcontainer is created, THE Devcontainer SHALL install the project dependencies automatically.
+4. THE Devcontainer SHALL forward the Backend port to the host.
+5. THE Devcontainer SHALL provide a mock Deco_Mesh server so that the Dashboard runs without a real Deco_Mesh.
+6. THE Devcontainer SHALL pass Config values through an environment file that is not committed to version control.
+
+### Requirement 7: Automated tests
+
+**User Story:** As a developer, I want automated tests, so that I can change the code with confidence.
+
+#### Acceptance Criteria
+
+1. THE Dashboard SHALL include automated tests that run in the Devcontainer without a real Deco_Mesh.
+2. THE Dashboard SHALL include tests for ranking, tie-breaking, and the 10-device limit.
+3. THE Dashboard SHALL include tests for Deco_Client error handling using a mocked Deco_Mesh.
+
+### Requirement 8: Rate statistics over a 60-second window
+**User Story:** As a home network owner, I want the minimum, maximum, and average rate of each device over the last minute, so that I can tell a short burst from sustained use.
+#### Acceptance Criteria
+1. WHEN a poll succeeds, THE Backend SHALL record one Sample for each Device the Deco_Mesh reports, keyed by MAC address.
+2. THE Backend SHALL discard Samples older than 60 seconds.
+3. THE Backend SHALL calculate Rate_Stats for each Device from the Samples in its Stats_Window.
+4. THE Backend SHALL calculate the average as a time-weighted average, in which each Sample is weighted by the time since the previous Sample for that Device.
+5. IF the time between two consecutive Samples for a Device exceeds twice the polling interval, THEN THE Backend SHALL exclude that gap from the average and SHALL NOT treat it as a zero rate.
+6. IF a Device is absent from a poll, THEN THE Backend SHALL record no Sample for it in that poll.
+7. THE Backend SHALL include the Rate_Stats and the number of Samples in the Stats_Window for each Device in Top_Devices.
+8. THE Backend SHALL serve Rate_Stats from memory, without additional requests to the Deco_Mesh.
+9. THE Backend SHALL remove the Samples of a Device when the Device has had no Sample for 60 seconds.
+10. THE Frontend SHALL display the Rate_Stats for each Device in Top_Devices, in the same human-readable units as the current rates.
+
+### Requirement 9: Polling resilience
+**User Story:** As a home network owner, I want the poller to avoid overloading the Deco or locking me out, so that the dashboard can run unattended.
+#### Acceptance Criteria
+1. THE Backend SHALL start the next poll only after the previous poll has finished, and SHALL skip any poll times that passed while a poll was running.
+2. THE Deco_Client SHALL reuse its authenticated session across polls and authenticate again only when the session expires.
+3. IF the Deco_Mesh rejects the credentials, THEN THE Backend SHALL stop authenticating automatically, SHALL keep reporting the `auth_failed` category, and SHALL NOT retry until the Backend restarts.
+4. WHEN a poll fails, THE Backend SHALL keep the last successful Device data and the Samples in the Stats_Window, and SHALL report the failure category and the time of the last successful poll.
+5. THE Backend SHALL exclude data from a failed poll from Rate_Stats.
