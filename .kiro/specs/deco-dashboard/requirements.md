@@ -249,13 +249,13 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 9. IF history is unavailable, or there is no Usage yet, THEN THE Full_Page SHALL say so in place of the chart.
 10. THE Full_Page SHALL say that the amounts are estimates.
 11. THE Compact_Page SHALL NOT show Usage.
+12. THE Full_Page SHALL keep the labels of the chart axes fully visible, whatever their length.
 
 ### Requirement 19: Checking the estimates
 **User Story:** As a home network owner, I want to know how close the estimates are, so that I know how far to trust them.
 #### Acceptance Criteria
 1. THE Dashboard SHALL include a script that reads the recorded Usage of a Device before and after a transfer of known size, and prints the difference next to the size of the transfer.
 2. THE Dashboard documentation SHALL describe how to run that check.
-12. THE Full_Page SHALL keep the labels of the chart axes fully visible, whatever their length.
 
 ### Requirement 20: Per-minute usage for the last 24 hours
 **User Story:** As a home network owner, I want to see each device's speed minute by minute over the last day, so that I can see short bursts that an hourly chart hides.
