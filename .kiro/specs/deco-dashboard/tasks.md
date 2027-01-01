@@ -81,7 +81,7 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   - [x]* 8.3 Write a smoke test that checks the Dockerfile and Compose file exist and `.gitignore` excludes `.env`
     - _Requirements: 4.3, 5.2_
 
-- [ ] 9. Final checkpoint
+- [x] 9. Final checkpoint
   - Ensure all tests pass in the devcontainer, run the app against the mock server, ask the user if questions arise.
 
 ## Task Dependency Graph
