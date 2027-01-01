@@ -184,6 +184,33 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
 - [ ] 21. Checkpoint
   - Run all tests, run the app against the mock Deco with a few minutes of history, check the charts in both themes and on narrow frames, run the accuracy check on the real Deco, ask the user if questions arise.
 
+- [ ] 22. Record per-minute usage
+  - [ ] 22.1 Add Minute_Buckets to `UsageTracker` (same content and gap rule), the `usage_minute` table and its upsert and 26-hour prune in `UsageStore.flush`, and minute reads that add unflushed counts; raise the in-memory limit to fit both kinds of bucket
+    - _Requirements: 20.1, 20.2, 20.3, 20.4, 20.7, 20.8, 20.9_
+  - [ ]* 22.2 Write property tests for minutes adding up to the hour, the minute series and flush equivalence, and the 26-hour retention
+    - **Property 20: Minutes add up to the hour**
+    - **Property 21: Minute series covers the range**
+    - **Property 22: Minute rows are kept for 26 hours**
+    - **Validates: Requirements 20.1, 20.2, 20.3, 20.5, 20.7**
+  - [ ] 22.3 Add `resolution` to `GET /api/usage/series` with validation
+    - _Requirements: 20.5, 20.6_
+  - [ ]* 22.4 Write example tests for the minute API, the 400 responses, restart continuation, and a failing database
+    - _Requirements: 20.4, 20.5, 20.6, 20.9_
+- [ ] 23. Draw the per-minute chart
+  - [ ] 23.1 In `chart-model.js`, accept minute points (labels every 4 hours, readout text with the minute) and build the area and peak-line paths for more than 300 points
+    - _Requirements: 21.2, 21.3, 21.5_
+  - [ ] 23.2 In `usage.js`, ask for `resolution=minute` for the 24 hours range, draw areas above 300 points, and find the point under the pointer from its position on one overlay rectangle for every range
+    - _Requirements: 21.1, 21.2, 21.3, 21.4, 21.6_
+  - [ ]* 23.3 Write example tests for the minute model, the area drawing (element count), pointer lookup, and the requests made for each range
+    - _Requirements: 21.1, 21.2, 21.4, 21.5_
+  - [x] 23.4 Keep the chart axis labels fully visible (fixed), with a test
+    - _Requirements: 18.12_
+- [ ] 24. Document and check
+  - [ ] 24.1 Update the README (per-minute 24-hour chart, storage size, what is kept) and the seed helper to fill minute rows
+    - _Requirements: 20.1, 20.3_
+- [ ] 25. Checkpoint
+  - Run all tests, run the app against the mock Deco with seeded and live history, check the 24-hour per-minute chart on a wide screen and a phone frame, ask the user if questions arise.
+
 ## Task Dependency Graph
 
 ```json
@@ -216,7 +243,12 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   { "id": 24, "tasks": ["18.2", "19.2"] },
   { "id": 25, "tasks": ["19.3", "19.4", "20.1"] },
   { "id": 26, "tasks": ["20.2"] },
-  { "id": 27, "tasks": ["21"] }
+  { "id": 27, "tasks": ["21"] },
+  { "id": 28, "tasks": ["22.1", "23.4"] },
+  { "id": 29, "tasks": ["22.2", "22.3", "23.1"] },
+  { "id": 30, "tasks": ["22.4", "23.2"] },
+  { "id": 31, "tasks": ["23.3", "24.1"] },
+  { "id": 32, "tasks": ["25"] }
 ]
 }
 ```

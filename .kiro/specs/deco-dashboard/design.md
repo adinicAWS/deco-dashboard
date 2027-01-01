@@ -16,6 +16,8 @@ Key decisions:
 - **Usage history in SQLite.** The Deco reports only current rates, so the Backend estimates Usage as rate times the time between polls, adding to hourly Usage_Buckets. The smallest unit the page shows is one hour, so only hourly totals are stored, in one SQLite file (standard library `sqlite3`, no new dependency). Counts build up in memory and are added to the current hour's row about once a minute (and on shutdown), which keeps writes to the Pi's SD card low. Each row also holds the seconds counted and the lowest and highest rates of the hour. About 35 devices for a year is roughly 315,000 rows, about 20 MB (16.x, 17.x).
 - **Same gap rule as the stats.** An interval longer than twice the polling interval counts no Usage, exactly as in the 60-second stats, so outages and restarts are gaps and not invented traffic (16.2, 16.10).
 - **History never blocks polling.** Database calls run in a worker thread, and a failed write keeps the counts in memory, up to a limit, and retries at the next flush. Polling and rates carry on (16.9).
+- **Minute buckets beside the hourly ones.** The tracker adds each counted interval to an hourly bucket and to a minute bucket with the same content (bytes, seconds counted, lowest and highest rates). A second table `usage_minute` holds the minutes. Polling stays at 5 seconds and nothing extra is written between flushes: each minute's point is built from the 12 polls in it. Minute rows older than 26 hours are deleted during each flush, so the table holds about 1,500 minutes for each device, roughly 60,000 rows and about 6 MB. Each flush writes about 75 rows (37 hourly, 37 minute, and names), which is small for the SD card (20.x).
+- **Areas, not thousands of bars, for the minute chart.** 1,440 points as bars would need about 4,000 SVG elements. Above 300 points the chart draws one path for the download area, one for the upload area and one for the peak line. The hover and tap readout finds the point from the pointer position on one overlay rectangle, so it works for any number of points (21.x).
 - **Charts are inline SVG.** The usage chart is plain SVG built by a small module with no library and no build step. The bars use the theme's CSS variables, so both themes work (18.7).
 - **Two chart views, because bytes and rates have different units.** "Data used" shows stacked download and upload bytes per hour. "Speed" shows the average download and upload rates stacked as bars, with a marker at the highest total rate of the hour. The minimum appears only in the tooltip, as it is usually zero (18.3, 18.4).
 - **Two separate pages, one API.** `/compact` is a small page in old-style JavaScript, for the embedded Pi dashboard. `/` is the page for browsers and can use modern JavaScript and CSS. They read the same API response, and the small `format.js` rate formatter is shared and written in old-style JavaScript so that both can load it. Neither page needs a build step (10.x).
@@ -155,6 +157,7 @@ CREATE TABLE usage (
   total_min INTEGER NOT NULL, total_max INTEGER NOT NULL,
   PRIMARY KEY (hour, mac)) WITHOUT ROWID;
 CREATE TABLE devices (mac TEXT PRIMARY KEY, name TEXT NOT NULL, last_seen INTEGER NOT NULL);
+-- usage_minute has the same columns as usage, with `minute` (Unix seconds, floored to the minute) in place of `hour`.
 ```
 
 The flush merges counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up_bytes = up_bytes + excluded.up_bytes, seconds = seconds + excluded.seconds, up_max = MAX(up_max, excluded.up_max), up_min = MIN(up_min, excluded.up_min), ...`, and the database uses WAL mode with `synchronous=NORMAL`. The whole network has its own row with `mac = '*'`. Its rates are the sum over all Devices at each poll, because the largest total of the network in an hour is not the sum of each Device's own largest rate. Its bytes are the sum of the Devices' bytes, so that it matches the table. A Sample counts towards an hour's minimum and maximum only when its interval was counted (so not the first Sample after a gap). The average of an hour is bytes divided by seconds counted, which matches the time-weighted averages of the 60-second stats. Bytes for an interval go to the hour of the poll that ends it, so an interval that crosses an hour boundary is off by at most one polling interval.
@@ -165,6 +168,8 @@ The flush merges counts with `INSERT ... ON CONFLICT(hour, mac) DO UPDATE SET up
  "network": {"up_bytes": 120000000, "down_bytes": 5400000000},
  "devices": [{"name": "TV", "mac": "AA-BB-CC-DD-EE-01", "up_bytes": 1000000, "down_bytes": 2100000000}]}
 ```
+`GET /api/usage/series?range=24h&resolution=minute` gives 1,440 points with a `minute` key (same fields as below) in place of `hour`. `resolution` defaults to `hour`, and `minute` works only with `range=24h`.
+
 `GET /api/usage/series?range=7d&mac=AA-BB-CC-DD-EE-01` (leave out `mac` for the network):
 ```json
 {"range": "7d", "estimate": true, "history_available": true, "mac": "AA-BB-CC-DD-EE-01",
@@ -309,3 +314,15 @@ For any sequence of polls and any hour with counted Samples, for upload, downloa
 ### Property 19: The network row is the whole network
 For any sequence of polls with several Devices, the network row's maximum total rate in an hour equals the highest sum of all Devices' rates at one poll in that hour, and is at most the sum of the Devices' own maximum total rates.
 **Validates: Requirements 16.12**
+
+### Property 20: Minutes add up to the hour
+For any sequence of polls, for every hour and every Device, the sum of its Minute_Buckets' bytes and seconds equals the hourly bucket's, and the lowest and highest rates of the hourly bucket are the lowest and highest over its minutes.
+**Validates: Requirements 20.1**
+
+### Property 21: Minute series covers the range
+For any data, the per-minute series has exactly 1,440 points, one for each minute in order, with no rates for minutes with nothing counted, and flushing at any point gives the same results as not flushing.
+**Validates: Requirements 20.2, 20.5, 20.7**
+
+### Property 22: Minute rows are kept for 26 hours
+For any rows, a flush deletes exactly the Minute_Buckets older than 26 hours and keeps the rest.
+**Validates: Requirements 20.3**

@@ -28,6 +28,7 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 - **Usage**: An estimate of the data a Device sent and received, in bytes, worked out from its rates and the time between polls.
 - **Usage_Bucket**: The Usage of one Device, or of the whole network, during one hour (UTC), split into upload and download bytes, together with the seconds counted and the lowest and highest upload, download and total rates of the Samples counted in that hour.
 - **Usage_Store**: The SQLite database on disk that holds the Usage_Buckets and the latest name of each Device.
+- **Minute_Bucket**: A Usage_Bucket for one minute (UTC) instead of one hour, with the same contents.
 - **Devcontainer**: The development container defined under `.devcontainer/` for this project.
 - **Pi**: The Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l, Docker installed) that hosts the Dashboard.
 - **Container_Image**: The Docker image built from the project Dockerfile, targeting `linux/arm/v7`.
@@ -254,3 +255,27 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 #### Acceptance Criteria
 1. THE Dashboard SHALL include a script that reads the recorded Usage of a Device before and after a transfer of known size, and prints the difference next to the size of the transfer.
 2. THE Dashboard documentation SHALL describe how to run that check.
+12. THE Full_Page SHALL keep the labels of the chart axes fully visible, whatever their length.
+
+### Requirement 20: Per-minute usage for the last 24 hours
+**User Story:** As a home network owner, I want to see each device's speed minute by minute over the last day, so that I can see short bursts that an hourly chart hides.
+#### Acceptance Criteria
+1. THE Backend SHALL keep Minute_Buckets, for each Device and for the whole network, built from the same polls and with the same gap rule as the hourly Usage_Buckets.
+2. THE Backend SHALL keep polling at the polling interval set in Config (5 seconds by default) and SHALL write new Minute_Buckets to the Usage_Store together with the hourly Usage_Buckets at most once a minute and when it shuts down.
+3. THE Backend SHALL delete Minute_Buckets older than 26 hours each time it writes to the Usage_Store.
+4. WHEN the Backend restarts, THE Backend SHALL continue the Minute_Buckets from the Usage_Store and SHALL count nothing for the time it was not running.
+5. THE Backend SHALL accept `resolution=minute` with `range=24h` on `GET /api/usage/series`, and SHALL return one point for every minute of the range (the current minute and the 1439 before it), each with the minute start (UTC) and the same fields as an hourly point.
+6. THE Backend SHALL use `resolution=hour` when no resolution is given, and SHALL return status 400 with the error `bad_request` for any other resolution, or for `resolution=minute` with a range other than `24h`.
+7. THE Backend SHALL include in its results the counts that have not yet been written to the Usage_Store.
+8. WHERE the retention period is 0, THE Backend SHALL NOT record or serve Minute_Buckets.
+9. IF the Usage_Store cannot be opened or written, THEN THE Backend SHALL behave as in Requirement 16.9 for Minute_Buckets too.
+
+### Requirement 21: Per-minute chart
+**User Story:** As a home network owner, I want the 24-hour chart to show every minute, so that I can see what a device did at a particular time.
+#### Acceptance Criteria
+1. THE Full_Page SHALL draw the 24 hours range of the Usage section from Minute_Buckets, with one point for each minute, and SHALL draw the 7 days and 30 days ranges from hourly Usage_Buckets as before.
+2. THE Full_Page SHALL draw a chart with more than 300 points as stacked areas, and a chart with 300 points or fewer as bars, and SHALL use a fixed small number of drawing elements for the areas whatever the number of points.
+3. IN the Speed view, THE Full_Page SHALL draw the highest total rate of each point as a line over the areas or bars.
+4. WHEN the user moves the pointer over the chart or taps it, THE Full_Page SHALL show the details (time, data, average, minimum and maximum rates) of the point under the pointer, for any number of points.
+5. THE Full_Page SHALL label the time axis of the 24 hours range every 4 hours in the time zone of the browser.
+6. THE Full_Page SHALL offer the per-minute chart for the whole network and for each Device.
