@@ -6,7 +6,7 @@ const RANGES = ["24h", "7d", "30d"];
 const VIEWS = ["data", "speed"];
 const REFRESH_MS = 60_000; // usage changes slowly: no need to ask every few seconds
 const HEIGHT = 240;
-const MARGIN = { left: 58, right: 8, top: 10, bottom: 22 };
+const MARGIN = { left: 44, right: 8, top: 10, bottom: 22 }; // left grows to fit the axis labels
 
 const state = { range: "24h", view: "data", mac: "", series: null, devices: null, selected: -1, message: "" };
 let loadToken = 0;
@@ -30,25 +30,26 @@ function valueFormatter() {
 function drawChart() {
   const points = state.series?.points ?? [];
   const model = chartModel(points, state.view);
+  const fmt = valueFormatter();
+  const left = Math.max(MARGIN.left, ...model.ticks.map((t) => axisLabelWidth(fmt(t)))); // labels are never cut off
   const width = Math.max(280, chartBox.clientWidth || 600);
-  const plotW = width - MARGIN.left - MARGIN.right;
+  const plotW = width - left - MARGIN.right;
   const plotH = HEIGHT - MARGIN.top - MARGIN.bottom;
   const n = Math.max(points.length, 1);
   const slot = plotW / n;
   const gap = slot > 6 ? 2 : slot > 2.5 ? 1 : 0;
   const barW = Math.max(slot - gap, 0.5);
   const y = (v) => MARGIN.top + plotH - (v / model.yMax) * plotH;
-  const fmt = valueFormatter();
 
   const root = svg("svg", { viewBox: `0 0 ${width} ${HEIGHT}`, role: "img", "aria-label": "Usage per hour" });
   for (const t of model.ticks) {
-    root.append(svg("line", { class: "grid-line", x1: MARGIN.left, x2: width - MARGIN.right, y1: y(t), y2: y(t) }));
-    const label = svg("text", { class: "axis-text", x: MARGIN.left - 6, y: y(t) + 4, "text-anchor": "end" });
+    root.append(svg("line", { class: "grid-line", x1: left, x2: width - MARGIN.right, y1: y(t), y2: y(t) }));
+    const label = svg("text", { class: "axis-text", x: left - 6, y: y(t) + 4, "text-anchor": "end" });
     label.textContent = fmt(t);
     root.append(label);
   }
   for (const b of model.bars) {
-    const x = MARGIN.left + b.index * slot + gap / 2;
+    const x = left + b.index * slot + gap / 2;
     if (!b.empty) {
       const hd = (b.down / model.yMax) * plotH;
       const hu = (b.up / model.yMax) * plotH;
@@ -60,13 +61,13 @@ function drawChart() {
     }
     const hit = svg("rect", {
       class: b.index === state.selected ? "hit selected" : "hit",
-      x: MARGIN.left + b.index * slot, y: MARGIN.top, width: slot, height: plotH, "data-i": b.index,
+      x: left + b.index * slot, y: MARGIN.top, width: slot, height: plotH, "data-i": b.index,
     });
     hit.dataset.i = String(b.index);
     root.append(hit);
   }
   for (const l of xLabels(points, state.range)) {
-    const label = svg("text", { class: "axis-text", x: MARGIN.left + l.index * slot + slot / 2, y: HEIGHT - 6, "text-anchor": "middle" });
+    const label = svg("text", { class: "axis-text", x: left + l.index * slot + slot / 2, y: HEIGHT - 6, "text-anchor": "middle" });
     label.textContent = l.text;
     root.append(label);
   }

@@ -37,6 +37,11 @@ function chartModel(points, view) {
   return { bars: bars, yMax: yMax, ticks: [0, yMax / 4, yMax / 2, (3 * yMax) / 4, yMax], empty: !anyData };
 }
 
+// Width in pixels that a y-axis label needs at 11px, with some room at each side.
+function axisLabelWidth(text) {
+  return Math.ceil(String(text).length * 6.4) + 12;
+}
+
 var DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 var MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

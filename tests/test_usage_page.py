@@ -143,3 +143,21 @@ def test_selected_device_stays_in_the_choice_when_it_leaves_the_list():
     drain(ctx)
     options = json.loads(ctx.eval("JSON.stringify(els['usage-device'].children.map(function (o) { return o.value; }))"))
     assert options[0] == "" and "AA-BB-CC-DD-EE-02" in options and ctx.eval("els['usage-device'].value") == "AA-BB-CC-DD-EE-02"
+
+
+def test_y_axis_labels_are_never_wider_than_the_space_reserved_for_them():
+    # Rates of tens of Mbit/s give labels like "40.0 Mbit/s", which used to be cut off on the left.
+    big = series_body()
+    for p in big["points"]:
+        if p["seconds"]:
+            for key in ("avg", "min", "max"):
+                p[key] = {"down_bps": 5_000_000, "up_bps": 100_000, "total_bps": 5_100_000}
+    ctx = page(series=big)
+    ctx.eval("els['usage-v-speed'].handlers.click()")
+    labels = json.loads(ctx.eval("""JSON.stringify(els['usage-chart'].querySelectorAll('.axis-text')
+        .filter(function (t) { return t.attrs['text-anchor'] === 'end'; })
+        .map(function (t) { return [t.textContent, Number(t.attrs.x)]; }))"""))
+    assert len(labels) == 5
+    for text, x in labels:
+        assert x >= len(text) * 6.4, (text, x)  # the text ends at x, so it needs this much room to its left
+    assert any(len(text) >= 10 for text, _ in labels)  # the case that used to be clipped
