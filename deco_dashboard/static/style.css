@@ -39,6 +39,7 @@ td.summary, td.toggle { display: none; }
 @media (max-width: 700px) {
   body { padding: 0.75rem; font-size: 14px; }
   h1 { font-size: 1.15rem; }
+  .header-right { width: 100%; justify-content: space-between; }
   .table-wrap { border: 0; background: transparent; overflow: visible; }
   table, tbody { display: block; }
   thead { display: none; }
@@ -72,7 +73,7 @@ td.summary, td.toggle { display: none; }
   tr.open .toggle-btn { transform: rotate(180deg); }
 }
 
-.header-right { display: flex; align-items: baseline; gap: 0.75rem; }
+.header-right { display: flex; align-items: baseline; gap: 0.75rem; margin-left: auto; }
 #theme { font: inherit; font-size: 0.85rem; color: var(--fg); background: var(--row); border: 1px solid var(--line);
          border-radius: 6px; padding: 0.2rem 0.6rem; cursor: pointer; }
 #theme:hover { border-color: var(--muted); }
