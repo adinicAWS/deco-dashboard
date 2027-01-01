@@ -51,3 +51,12 @@ def test_format_connection(value, expected):
     ctx = quickjs.Context()
     ctx.eval(SRC)
     assert ctx.eval(f"formatConnection({value})") == expected
+
+
+def test_format_summary():
+    ctx = quickjs.Context()
+    ctx.eval(SRC)
+    full = ctx.eval("formatSummary({down_bps: 250000, up_bps: 12500, connection: 'wifi_5', node: 'Kitchen'})")
+    assert full == "\u2193 2.00 Mbit/s  \u2191 100 kbit/s \u00b7 Wi-Fi 5 GHz \u00b7 Kitchen"
+    bare = ctx.eval("formatSummary({down_bps: 0, up_bps: 0, connection: null, node: null})")
+    assert bare == "\u2193 0 bit/s  \u2191 0 bit/s"

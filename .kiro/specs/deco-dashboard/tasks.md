@@ -127,6 +127,16 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   - [x]* 14.3 Write example tests for the flag against the mock and a real-style reply, the API field, and the label on both pages
     - _Requirements: 13.1, 13.2, 13.3, 13.4_
 
+- [ ] 15. Make the full page responsive
+  - [x] 15.1 Add `formatSummary` to `format.js`; in `app.js` add the summary and toggle cells to each row, a single click handler on the table body, and the set of open MACs that survives refreshes, with `aria-expanded` on the toggle button
+    - _Requirements: 14.3, 14.4, 14.5, 14.8, 14.9_
+  - [x] 15.2 Add the narrow-screen styles to `style.css` (table to cards at 700 px and below, hidden header, wrapped header and totals, no horizontal scroll from 320 px)
+    - _Requirements: 14.1, 14.2, 14.6, 14.7_
+  - [x]* 15.3 Write example tests for `formatSummary`, for the toggle and open-state behaviour across refreshes, and check the stylesheet has the 700 px rule
+    - _Requirements: 14.3, 14.4, 14.5, 14.8_
+  - [ ] 15.4 Add narrow frames (390 px and 320 px) to the local test page and check them
+    - _Requirements: 14.2, 14.6, 14.7_
+
 ## Task Dependency Graph
 
 ```json
@@ -148,7 +158,9 @@ Build the Deco Dashboard in Python: configuration, ranking, Deco client with a m
   { "id": 13, "tasks": ["10.3", "11.3", "12.6", "12.7"] },
   { "id": 14, "tasks": ["13"] },
   { "id": 15, "tasks": ["14.1"] },
-  { "id": 16, "tasks": ["14.2", "14.3"] }
+  { "id": 16, "tasks": ["14.2", "14.3"] },
+  { "id": 17, "tasks": ["15.1", "15.2"] },
+  { "id": 18, "tasks": ["15.3", "15.4"] }
 ]
 }
 ```

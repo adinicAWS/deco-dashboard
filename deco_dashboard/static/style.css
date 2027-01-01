@@ -29,3 +29,43 @@ td.dim { color: var(--muted); }
          background: light-dark(#fff1c2, #4d3b00); color: light-dark(#6b4b00, #ffd666); border: 1px solid light-dark(#e0b84a, #8a6a00);
          font-size: 0.75rem; font-weight: 600; }
 .badge[hidden] { display: none; }
+
+/* Summary line and toggle button exist for the card layout only. */
+td.summary, td.toggle { display: none; }
+
+/* Card layout for phones and narrow windows. Keep the 700px in step with NARROW in app.js. */
+@media (max-width: 700px) {
+  body { padding: 0.75rem; font-size: 14px; }
+  h1 { font-size: 1.15rem; }
+  .table-wrap { border: 0; background: transparent; overflow: visible; }
+  table, tbody { display: block; }
+  thead { display: none; }
+  tbody tr {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto auto;
+    grid-template-areas: "rank name avg toggle" "sum sum sum sum";
+    align-items: center;
+    column-gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    padding: 0.5rem 0.25rem 0.5rem 0.75rem;
+    background: var(--row);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  td { display: block; padding: 0; border: 0; white-space: normal; text-align: left; }
+  tbody tr:last-child td { border: 0; }
+  td.rank { grid-area: rank; color: var(--muted); }
+  td.name { grid-area: name; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.avg { grid-area: avg; font-weight: 600; text-align: right; }
+  td.toggle { grid-area: toggle; display: block; }
+  td.summary { grid-area: sum; display: block; color: var(--muted); font-size: 0.9em; padding-top: 0.15rem; }
+  td.conn, td.unit, td.down, td.up { display: none; } /* these are in the summary line */
+  td.detail { display: none; grid-column: 1 / -1; justify-content: space-between; gap: 1rem;
+              padding: 0.35rem 0.75rem 0 0; margin-top: 0.35rem; border-top: 1px solid var(--line); }
+  tr.open td.detail { display: flex; }
+  td.detail::before { content: attr(data-label); color: var(--muted); }
+  .toggle-btn { min-width: 2.75rem; min-height: 2.75rem; background: none; border: 0; color: inherit;
+                font-size: 1rem; cursor: pointer; transition: transform 0.15s; }
+  tr.open .toggle-btn { transform: rotate(180deg); }
+}

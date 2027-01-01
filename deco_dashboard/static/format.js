@@ -24,3 +24,12 @@ function formatConnection(connection) {
   var labels = { wired: "Wired", wifi_2_4: "Wi-Fi 2.4 GHz", wifi_5: "Wi-Fi 5 GHz" };
   return Object.prototype.hasOwnProperty.call(labels, connection) ? labels[connection] : "\u2013";
 }
+
+// Second line of a card on narrow screens: rates, then connection and Deco unit when known.
+function formatSummary(d) {
+  var parts = ["\u2193 " + formatRate(d.down_bps) + "  \u2191 " + formatRate(d.up_bps)];
+  var connection = formatConnection(d.connection);
+  if (connection !== "\u2013") parts.push(connection);
+  if (d.node) parts.push(d.node);
+  return parts.join(" \u00b7 ");
+}

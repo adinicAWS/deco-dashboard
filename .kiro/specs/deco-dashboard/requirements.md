@@ -24,6 +24,7 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 - **Network_Totals**: The number of Devices reported online and the sum of their upload rates, download rates, and Bandwidth.
 - **Compact_Page**: The Frontend page at `/compact`, for small frames such as a 460x285 px iframe in another dashboard. It runs in old browsers.
 - **Full_Page**: The Frontend page at `/`, for normal browser windows. It can use the features of current browsers.
+- **Card_Layout**: The Full_Page layout for narrow screens, in which each Device is shown as a card instead of a table row.
 - **Devcontainer**: The development container defined under `.devcontainer/` for this project.
 - **Pi**: The Raspberry Pi (Raspbian 12 bookworm, 32-bit armv7l, Docker installed) that hosts the Dashboard.
 - **Container_Image**: The Docker image built from the project Dockerfile, targeting `linux/arm/v7`.
@@ -176,3 +177,16 @@ Deco Dashboard is a standalone web site that runs as a Docker container on a Ras
 2. WHERE the Deco_Mesh is a real Deco_Mesh, THE Backend SHALL NOT include a `demo` field.
 3. WHERE the API response says the data is demo data, THE Full_Page SHALL show a visible "Demo data" label.
 4. THE Compact_Page SHALL NOT show the label.
+
+### Requirement 14: Responsive full page
+**User Story:** As a home network owner, I want the full page to fit my phone, so that I can read it without scrolling sideways.
+#### Acceptance Criteria
+1. WHERE the Full_Page is wider than 700 px, THE Full_Page SHALL show the table with all columns.
+2. WHERE the Full_Page is 700 px wide or less, THE Full_Page SHALL show the Card_Layout instead of the table.
+3. THE Card_Layout SHALL show for each Device, on the first line, the rank, name, and 60-second average Bandwidth, and on the second line the download rate, upload rate, Connection, and Deco_Unit, leaving out a Connection or Deco_Unit that is unknown.
+4. WHEN a user taps or clicks a card, or activates its toggle button with the keyboard, THE Full_Page SHALL show the MAC address, current Bandwidth, and 60-second minimum and maximum Bandwidth for that Device, and SHALL hide them again on the next activation.
+5. THE Full_Page SHALL keep a card open across automatic refreshes and changes of rank, for as long as the Device stays on the page.
+6. THE Full_Page SHALL need no horizontal scrolling in the Card_Layout at widths of 320 px and above.
+7. THE Full_Page header and Network_Totals SHALL wrap onto further lines instead of overflowing in the Card_Layout.
+8. THE toggle button SHALL tell assistive technology whether its card is open.
+9. THE Full_Page SHALL use the same API response in both layouts, so that changing the layout causes no additional requests.

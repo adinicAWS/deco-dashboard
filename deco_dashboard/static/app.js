@@ -16,11 +16,16 @@ const MESSAGES = {
 };
 const DASH = "\u2013";
 
-function cell(tr, text, cls = "", title = "") {
+// Must match the max-width in style.css where the table turns into cards.
+const NARROW = "(max-width: 700px)";
+const openMacs = new Set(); // cards the user opened; kept across refreshes, which rebuild the rows
+
+function cell(tr, text, cls = "", title = "", label = "") {
   const td = document.createElement("td");
   td.textContent = text; // textContent: device names are not trusted
   if (cls) td.className = cls;
   if (title) td.title = title;
+  if (label) td.dataset.label = label;
   tr.append(td);
 }
 
@@ -29,22 +34,51 @@ const statTitle = (s, key) => {
   return m ? `avg ${formatRate(m.avg)}, min ${formatRate(m.min)}, max ${formatRate(m.max)}` : "";
 };
 
+function toggleCell(tr, d) {
+  const td = document.createElement("td");
+  td.className = "toggle";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "toggle-btn";
+  btn.textContent = "\u25be";
+  btn.setAttribute("aria-label", `Details for ${d.name}`);
+  btn.setAttribute("aria-expanded", openMacs.has(d.mac) ? "true" : "false");
+  td.append(btn);
+  tr.append(td);
+}
+
 function row(d, i) {
   const tr = document.createElement("tr");
   const b = d.stats?.bandwidth_bps;
-  cell(tr, String(i + 1));
-  cell(tr, d.name);
-  cell(tr, d.mac, "mac");
-  cell(tr, formatConnection(d.connection), d.connection ? "" : "dim");
-  cell(tr, d.node ?? DASH, d.node ? "" : "dim");
-  cell(tr, formatRate(d.down_bps), "num", statTitle(d.stats, "down_bps"));
-  cell(tr, formatRate(d.up_bps), "num", statTitle(d.stats, "up_bps"));
-  cell(tr, formatRate(d.bandwidth_bps), "num");
-  cell(tr, b ? formatRate(b.avg) : DASH, "num");
-  cell(tr, b ? formatRate(b.min) : DASH, "num");
-  cell(tr, b ? formatRate(b.max) : DASH, "num");
+  tr.dataset.mac = d.mac;
+  if (openMacs.has(d.mac)) tr.classList.add("open");
+  cell(tr, String(i + 1), "rank");
+  cell(tr, d.name, "name");
+  cell(tr, d.mac, "mac detail", "", "MAC");
+  cell(tr, formatConnection(d.connection), d.connection ? "conn" : "conn dim");
+  cell(tr, d.node ?? DASH, d.node ? "unit" : "unit dim");
+  cell(tr, formatRate(d.down_bps), "num down", statTitle(d.stats, "down_bps"));
+  cell(tr, formatRate(d.up_bps), "num up", statTitle(d.stats, "up_bps"));
+  cell(tr, formatRate(d.bandwidth_bps), "num total detail", "", "Total");
+  cell(tr, b ? formatRate(b.avg) : DASH, "num avg");
+  cell(tr, b ? formatRate(b.min) : DASH, "num min detail", "", "Min 60s");
+  cell(tr, b ? formatRate(b.max) : DASH, "num max detail", "", "Max 60s");
+  cell(tr, formatSummary(d), "summary"); // shown on narrow screens only
+  toggleCell(tr, d);
   return tr;
 }
+
+// One handler for every card. Taps only matter in the card layout.
+rows.addEventListener("click", (e) => {
+  if (!window.matchMedia(NARROW).matches) return;
+  const tr = e.target.closest("tr");
+  if (!tr?.dataset.mac) return;
+  const mac = tr.dataset.mac;
+  const nowOpen = !openMacs.has(mac);
+  if (nowOpen) openMacs.add(mac); else openMacs.delete(mac);
+  tr.classList.toggle("open", nowOpen);
+  tr.querySelector(".toggle-btn")?.setAttribute("aria-expanded", String(nowOpen));
+});
 
 function showError(text) {
   errorBox.textContent = text;
